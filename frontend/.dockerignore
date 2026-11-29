@@ -4,3 +4,8 @@ coverage
 .env
 .git
 *.tsbuildinfo
+.env.*
+**/.env
+**/.env.*
+._*
+**/._*

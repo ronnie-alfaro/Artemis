@@ -100,7 +100,7 @@ class MemoryManager:
             target.delete(ids=expired)
 
     @staticmethod
-    def _scope(agent: str, scope: tuple[str, str] | None) -> dict:
+    def _scope(agent: str, scope: tuple[str, str] | None) -> dict[str, Any]:
         if scope is None:
             return {"agent": agent}
         return {"$and": [{"agent": agent}, {"channel": scope[0]},
@@ -237,7 +237,8 @@ class MemoryManager:
                     return []
                 embeddings = origin["embeddings"]
             else:
-                assert text is not None
+                if text is None:
+                    raise ValueError("Indica un recuerdo o un texto de búsqueda.")
                 embeddings = self._embed(text)
             result = target.query(
                 query_embeddings=embeddings, where=filters, ids=ids,

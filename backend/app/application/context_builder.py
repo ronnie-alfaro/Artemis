@@ -1,6 +1,7 @@
 """Prepare scoped context in the API and delegate prompt construction to Rust."""
 import asyncio
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import time
@@ -8,6 +9,7 @@ from typing import Any
 
 from app.domain.context_builder import ContextInput, ContextSettings
 from app.domain.whatsapp import DEFAULT_PERSONA
+from app.infrastructure.context_store import ContextStore
 from app.infrastructure.memory_manager import MemoryManager
 
 _SECRET = re.compile(
@@ -45,11 +47,11 @@ def propose_core(original: str, maximum: int = 150) -> str:
 
 
 class ContextSource:
-    def __init__(self, store, memory: MemoryManager):
+    def __init__(self, store: ContextStore, memory: MemoryManager) -> None:
         self.store = store
         self.memory = memory
 
-    async def versions(self, agent_id: str) -> list[dict]:
+    async def versions(self, agent_id: str) -> list[dict[str, Any]]:
         return await asyncio.wait_for(asyncio.to_thread(self.memory.persona_versions, agent_id), 3)
 
     async def save_persona(self, agent_id: str, original: str, extended: str, core: str) -> str:
@@ -87,7 +89,9 @@ class ContextSource:
             return propose_core(original, maximum), original, "channel-fallback"
         return propose_core(original, maximum), original, "channel-proposed"
 
-    async def memories(self, row, text: str, settings: ContextSettings) -> list[str]:
+    async def memories(
+        self, row: Mapping[str, Any], text: str, settings: ContextSettings,
+    ) -> list[str]:
         policy = settings.components["memory"]
         if (not settings.semantic_memory or not settings.max_memories or len(text.strip()) < 8
                 or not policy.enabled or policy.recovery == "never"):
@@ -115,8 +119,10 @@ class ContextSource:
         scored.sort(key=lambda item: (-item[0], item[1]))
         return [text for _, text in scored[:settings.max_memories]]
 
-    async def prepare(self, row, context: dict, instructions: str,
-                      settings: dict[str, ContextSettings], *, persist: bool) -> tuple:
+    async def prepare(
+        self, row: Mapping[str, Any], context: dict[str, Any], instructions: str,
+        settings: dict[str, ContextSettings], *, persist: bool,
+    ) -> tuple[dict[str, Any], str, bool]:
         # Retrieve bounded candidates using the least restrictive requested settings.
         entries = list(settings.values())
         history_options = max(entries, key=lambda item: item.recent_turns)

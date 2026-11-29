@@ -1,6 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /backend
     schedule: {interval: weekly}
   - package-ecosystem: npm
@@ -8,4 +8,10 @@ updates:
     schedule: {interval: weekly}
   - package-ecosystem: github-actions
     directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: cargo
+    directory: /bridge
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directories: [/backend, /frontend, /bridge]
     schedule: {interval: weekly}

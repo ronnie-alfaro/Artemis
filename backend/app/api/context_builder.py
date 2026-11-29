@@ -9,8 +9,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.conversation_bridge import ProviderId, bridge_for, current_bot
-from app.application.context_builder import propose_core
-from app.application.rust_bridge import INSTRUCTIONS
+from app.application.context_builder import ContextSource, propose_core
+from app.application.rust_bridge import INSTRUCTIONS, RustBridge
+from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.context_builder import ContextSettings
 from app.domain.models import Channel, IncomingMessage
 from app.domain.whatsapp import DEFAULT_PERSONA
@@ -19,13 +20,22 @@ router = APIRouter(prefix="/api/v1/context-builder", tags=["context-builder"])
 AgentChannel = Literal["whatsapp", "telegram"]
 
 
-def admin(request: Request):
-    if not os.getenv("ARTEMIS_ADMIN_TOKEN"):
-        raise HTTPException(503, "Configura ARTEMIS_ADMIN_TOKEN para administrar el contexto.")
+def admin(request: Request) -> RustBridge:
+    identity = getattr(request.state, "user", None)
+    if not os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip() and not (
+        identity and identity["role"] == "admin"
+    ):
+        raise HTTPException(503, "Configura acceso administrativo para administrar el contexto.")
     return bridge_for(request)
 
 
-def active_agent(bridge, channel: AgentChannel):
+def context_source(bridge: RustBridge) -> ContextSource:
+    if bridge.context_source is None:
+        raise HTTPException(503, "El almacén del Context Builder no está disponible.")
+    return bridge.context_source
+
+
+def active_agent(bridge: RustBridge, channel: AgentChannel) -> tuple[str, WhatsAppAgentRuntime]:
     bot = current_bot(bridge, channel)
     runtime = bridge.controllers[channel].runtime
     if runtime is None:
@@ -38,7 +48,7 @@ class PersonaProposal(BaseModel):
 
 
 @router.post("/persona/propose")
-async def persona_proposal(value: PersonaProposal, request: Request):
+async def persona_proposal(value: PersonaProposal, request: Request) -> dict[str, str]:
     admin(request)
     return {"core": propose_core(value.extended)}
 
@@ -59,7 +69,7 @@ class RevisionInput(BaseModel):
     revision: int = Field(ge=1)
 
 
-def check_scope(scope: str, bridge) -> str:
+def check_scope(scope: str, bridge: RustBridge) -> str:
     if scope == "global" or re.fullmatch(r"provider:[a-z][a-z0-9-]{0,31}", scope):
         return scope
     for channel in ("whatsapp", "telegram"):
@@ -70,10 +80,10 @@ def check_scope(scope: str, bridge) -> str:
 
 
 @router.get("/settings")
-async def settings(request: Request, scope: str = "global"):
+async def settings(request: Request, scope: str = "global") -> dict[str, Any]:
     bridge = admin(request)
     check_scope(scope, bridge)
-    store = bridge.context_source.store
+    store = context_source(bridge).store
     revisions = await store.revisions(scope)
     config = revisions[0]["config"] if revisions else {}
     return {"config": config, "defaults": ContextSettings(), "revisions": revisions,
@@ -86,23 +96,27 @@ async def settings(request: Request, scope: str = "global"):
 
 
 @router.put("/settings")
-async def save_settings(value: dict[str, Any], request: Request, scope: str = "global"):
+async def save_settings(
+    value: dict[str, Any], request: Request, scope: str = "global",
+) -> dict[str, int]:
     bridge = admin(request)
     check_scope(scope, bridge)
     if len(str(value)) > 20000:
         raise HTTPException(422, "Configuración demasiado extensa.")
     try:
-        revision = await bridge.context_source.store.save(scope, value)
+        revision = await context_source(bridge).store.save(scope, value)
     except (ValidationError, TypeError, AttributeError, ValueError) as error:
         raise HTTPException(422, "La configuración o sus reservas son incompatibles.") from error
     return {"revision": revision}
 
 
 @router.post("/settings/restore")
-async def restore_settings(value: RevisionInput, request: Request, scope: str = "global"):
+async def restore_settings(
+    value: RevisionInput, request: Request, scope: str = "global",
+) -> dict[str, int]:
     bridge = admin(request)
     check_scope(scope, bridge)
-    store = bridge.context_source.store
+    store = context_source(bridge).store
     selected = next((item for item in await store.revisions(scope)
                      if item["revision"] == value.revision), None)
     if selected is None:
@@ -117,14 +131,14 @@ async def restore_settings(value: RevisionInput, request: Request, scope: str = 
 
 
 @router.get("/persona/{channel}")
-async def persona(channel: AgentChannel, request: Request):
+async def persona(channel: AgentChannel, request: Request) -> dict[str, Any]:
     bridge = admin(request)
     bot, runtime = active_agent(bridge, channel)
     original = await runtime.persona() or DEFAULT_PERSONA
     agent = f"{channel}:{bot}"
-    core, extended, version = await bridge.context_source.persona(agent, original, 150)
+    core, extended, version = await context_source(bridge).persona(agent, original, 150)
     try:
-        versions = await bridge.context_source.versions(agent)
+        versions = await context_source(bridge).versions(agent)
     except Exception:
         versions = []
     return {"core": core, "extended": extended, "original": original, "version": version,
@@ -133,10 +147,12 @@ async def persona(channel: AgentChannel, request: Request):
 
 
 @router.put("/persona/{channel}")
-async def update_persona(channel: AgentChannel, value: ProfileEdit, request: Request):
+async def update_persona(
+    channel: AgentChannel, value: ProfileEdit, request: Request,
+) -> dict[str, str]:
     bridge = admin(request)
     bot, runtime = active_agent(bridge, channel)
-    store = bridge.context_source.store
+    store = context_source(bridge).store
     providers = await bridge.store.providers(channel, bot) or ["codex"]
     effective = await store.effective(f"agent:{channel}:{bot}", providers)
     core, extended = value.core.strip(), value.extended.strip()
@@ -147,7 +163,7 @@ async def update_persona(channel: AgentChannel, value: ProfileEdit, request: Req
         raise HTTPException(422, "El Core debe caber en el presupuesto de todos los proveedores.")
     original = await runtime.persona() or DEFAULT_PERSONA
     try:
-        version = await bridge.context_source.save_persona(
+        version = await context_source(bridge).save_persona(
             f"{channel}:{bot}", original, extended, core,
         )
     except Exception as error:
@@ -158,12 +174,12 @@ async def update_persona(channel: AgentChannel, value: ProfileEdit, request: Req
 
 
 @router.get("/metrics")
-async def metrics(request: Request):
-    return await admin(request).context_source.store.metrics()
+async def metrics(request: Request) -> list[dict[str, Any]]:
+    return await context_source(admin(request)).store.metrics()
 
 
 @router.get("/conversations/{channel}")
-async def conversations(channel: AgentChannel, request: Request):
+async def conversations(channel: AgentChannel, request: Request) -> list[dict[str, Any]]:
     bridge = admin(request)
     bot, _ = active_agent(bridge, channel)
     rows = await bridge.store.pool.fetch("""
@@ -174,14 +190,14 @@ async def conversations(channel: AgentChannel, request: Request):
 
 
 @router.post("/simulate")
-async def simulate(value: Simulation, request: Request):
+async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
     bridge = admin(request)
     bot, runtime = active_agent(bridge, value.channel)
     if len(bridge.context_token) < 32:
         raise HTTPException(503, "Configura la conexión autenticada con Rust.")
     if value.provider not in await bridge.store.catalog():
         raise HTTPException(422, "Proveedor no registrado.")
-    source = bridge.context_source
+    source = context_source(bridge)
     if value.conversation:
         saved = await source.store.turn(value.channel, bot, value.conversation)
         if not saved:

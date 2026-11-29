@@ -1,6 +1,10 @@
 """Configuration revisions, extractive summaries and turn telemetry in PostgreSQL."""
 import json
+from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
+
+import asyncpg
 
 from app.domain.context_builder import ContextSettings, merge_settings
 
@@ -34,10 +38,10 @@ CREATE INDEX IF NOT EXISTS bridge_context_metrics_created
 
 
 class ContextStore:
-    def __init__(self, pool):
+    def __init__(self, pool: asyncpg.Pool) -> None:
         self.pool = pool
 
-    async def scopes(self, scopes: list[str]) -> dict[str, dict]:
+    async def scopes(self, scopes: list[str]) -> dict[str, dict[str, Any]]:
         rows = await self.pool.fetch("""
             SELECT DISTINCT ON (scope) scope, config FROM bridge_context_config
             WHERE scope = ANY($1::text[]) ORDER BY scope, revision DESC
@@ -52,14 +56,16 @@ class ContextStore:
             for provider in providers
         }
 
-    async def revisions(self, scope: str) -> list[dict]:
+    async def revisions(self, scope: str) -> list[dict[str, Any]]:
         rows = await self.pool.fetch("""
             SELECT revision, config, updated_at, restored_from FROM bridge_context_config
             WHERE scope=$1 ORDER BY revision DESC LIMIT 30
         """, scope)
         return [{**dict(row), "config": json.loads(row["config"])} for row in rows]
 
-    async def save(self, scope: str, config: dict, restored_from: int | None = None) -> int:
+    async def save(
+        self, scope: str, config: dict[str, Any], restored_from: int | None = None,
+    ) -> int:
         async with self.pool.acquire() as connection, connection.transaction():
             await connection.execute("SELECT pg_advisory_xact_lock(80310743)")
             rows = await connection.fetch("""
@@ -74,18 +80,21 @@ class ContextStore:
             for agent in agents:
                 for provider in providers:
                     merge_settings(global_config, agent, provider)
-            return await connection.fetchval("""
+            revision = await connection.fetchval("""
                 INSERT INTO bridge_context_config(scope, config, restored_from)
                 VALUES($1,$2::jsonb,$3) RETURNING revision
             """, scope, json.dumps(config), restored_from)
+            return int(revision)
 
-    async def turn(self, channel: str, bot: str, conversation: UUID):
+    async def turn(self, channel: str, bot: str, conversation: UUID) -> asyncpg.Record | None:
         return await self.pool.fetchrow("""
             SELECT channel,bot,conversation,ordinal,id,created_at FROM bridge_turns
             WHERE (channel,bot,conversation)=($1,$2,$3) ORDER BY ordinal DESC LIMIT 1
         """, channel, bot, conversation)
 
-    async def history(self, row, settings: ContextSettings, *, persist: bool) -> tuple:
+    async def history(
+        self, row: Mapping[str, Any], settings: ContextSettings, *, persist: bool,
+    ) -> tuple[list[dict[str, Any]], dict[str, list[str]] | None, bool]:
         scope = row["channel"], row["bot"], row["conversation"]
         cutoff = row["ordinal"]
         records = await self.pool.fetch("""
@@ -154,14 +163,16 @@ class ContextStore:
         """, channel, bot, provider)
         return max(0, int(row["overhead"])) if row["samples"] >= 5 else 0
 
-    async def record(self, row, provider: str, values: dict) -> None:
+    async def record(
+        self, row: Mapping[str, Any], provider: str, values: dict[str, Any],
+    ) -> None:
         await self.pool.execute("""
             INSERT INTO bridge_context_metrics(turn_id,channel,bot,conversation,provider,values)
             VALUES($1,$2,$3,$4,$5,$6::jsonb)
         """, row["id"], row["channel"], row["bot"], row["conversation"], provider,
             json.dumps(values))
 
-    async def metrics(self) -> list[dict]:
+    async def metrics(self) -> list[dict[str, Any]]:
         rows = await self.pool.fetch("""
             SELECT created_at,channel,bot,conversation,provider,values FROM bridge_context_metrics
             WHERE created_at > now() - interval '30 days' ORDER BY created_at DESC LIMIT 1000

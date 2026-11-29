@@ -1,5 +1,5 @@
 """Versioned settings and transport envelopes for the Rust context engine."""
-from typing import Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -18,7 +18,7 @@ class Policy(BaseModel):
     recovery: Literal["relevant", "always", "never"] = "relevant"
 
     @model_validator(mode="after")
-    def limits(self):
+    def limits(self) -> Self:
         if self.minimum > self.maximum:
             raise ValueError("El mínimo supera el máximo.")
         return self
@@ -69,7 +69,7 @@ class ContextSettings(BaseModel):
     components: dict[Component, Policy] = Field(default_factory=default_components)
 
     @model_validator(mode="after")
-    def limits(self):
+    def limits(self) -> Self:
         if self.budget - self.response_reserve - self.tool_reserve - self.safety_margin < 512:
             raise ValueError("Las reservas deben dejar al menos 512 tokens de entrada.")
         if self.components.keys() != default_components().keys():
@@ -80,7 +80,7 @@ class ContextSettings(BaseModel):
                 raise ValueError("La identidad y el estado de operaciones son obligatorios.")
         return self
 
-    def runtime(self) -> dict:
+    def runtime(self) -> dict[str, Any]:
         data = self.model_dump()
         if self.mode == "agresivo":
             data["max_tools"] = min(self.max_tools, 3)
@@ -92,7 +92,7 @@ class ContextSettings(BaseModel):
         return data
 
 
-def merge_settings(*layers: dict) -> ContextSettings:
+def merge_settings(*layers: dict[str, Any]) -> ContextSettings:
     result = ContextSettings().model_dump()
     for layer in layers:
         for key, value in layer.items():
@@ -112,11 +112,11 @@ class ContextInput(BaseModel):
     greeting: str
     message: str
     image_context: str
-    history: list[dict]
-    summary: dict | None
+    history: list[dict[str, Any]]
+    summary: dict[str, list[str]] | None
     memories: list[str]
     skills: list[dict[str, str]]
     observations: list[dict[str, str]]
     approvals: list[dict[str, str]]
     actions_remaining: int
-    settings: dict[str, dict]
+    settings: dict[str, dict[str, Any]]

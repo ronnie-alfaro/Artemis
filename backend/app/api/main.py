@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -42,6 +43,7 @@ from app.api.operator_auth import (
     get_store,
     install_operator_auth,
     operator_auth_lifespan,
+    require_api_auth,
     session_identity,
 )
 from app.api.reminders import install_reminder_routes
@@ -453,7 +455,8 @@ def create_app() -> FastAPI:
             await bridge_store.start()
             registry: AgentRegistry = orchestrator.registry  # type: ignore[attr-defined]
             registered_agent = registry.get("conversation")
-            assert isinstance(registered_agent, ConversationAgent)
+            if not isinstance(registered_agent, ConversationAgent):
+                raise RuntimeError("El agente de conversación configurado no es válido.")
             conversation_agent = registered_agent
             conversation_agent.bridge_store = bridge_store
             bridge = RustBridge(
@@ -584,6 +587,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json",
         lifespan=combined_lifespan,
+        docs_url=None if require_api_auth() else "/docs",
+        redoc_url=None if require_api_auth() else "/redoc",
     )
     install_operator_auth(app)
     install_olympus(app)
@@ -614,38 +619,48 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def correlation_id(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        request_id = request.headers.get("x-request-id", str(uuid4()))
-        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN")
+        supplied_id = request.headers.get("x-request-id", "")
+        valid_id = re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", supplied_id)
+        request_id = supplied_id if valid_id else str(uuid4())
+        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip()
         store = get_store(request)
+        path = request.url.path
+        metrics_path = path == "/metrics" or path.startswith("/metrics/")
+        controlled = path.startswith("/api/v1/") or metrics_path
+        headers = {"x-request-id": request_id}
+        if controlled:
+            headers["Cache-Control"] = "no-store"
         public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT}
         if (
-            (store is not None or admin_token)
-            and request.url.path.startswith("/api/v1/")
-            and request.url.path not in public_paths
-            and not is_webhook_ingest(request.method, request.url.path)
+            controlled
+            and (require_api_auth() or store is not None or admin_token)
+            and path not in public_paths
+            and not is_webhook_ingest(request.method, path)
         ):
             legacy_authorized = bool(admin_token) and secrets.compare_digest(
-                request.headers.get("authorization", ""), f"Bearer {admin_token}"
+                request.headers.get("authorization", "").encode(), f"Bearer {admin_token}".encode(),
             )
             if not legacy_authorized:
                 try:
                     identity = await session_identity(request, store) if store else None
                 except HTTPException as exc:
-                    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
-                if identity is None:
+                    return JSONResponse({"detail": exc.detail}, exc.status_code, headers=headers)
+                if identity is None or identity["role"] != "admin":
                     return JSONResponse(
-                        status_code=401,
+                        status_code=401 if identity is None else 403,
                         content={
-                            "code": "unauthorized",
-                            "message": "Se requiere iniciar sesión",
+                            "code": "unauthorized" if identity is None else "forbidden",
+                            "message": "Se requiere acceso de administrador",
                             "request_id": request_id,
                         },
-                        headers={"x-request-id": request_id},
+                        headers=headers,
                     )
                 request.state.user = identity
         response = await call_next(request)
-        response.headers["x-request-id"] = request_id
-        REQUESTS.labels(path=request.url.path, status=str(response.status_code)).inc()
+        response.headers.update(headers)
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) or ("/metrics" if metrics_path else "unmatched")
+        REQUESTS.labels(path=route_path, status=str(response.status_code)).inc()
         return response
 
     @app.exception_handler(RequestValidationError)

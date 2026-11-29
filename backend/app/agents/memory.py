@@ -45,7 +45,8 @@ class MemoryAgent:
         try:
             result = await self.tools.invoke(ToolInvocation(
                 tool_name=approval.tool_name, agent_name=self.definition.name,
-                risk_level=RiskLevel.WRITE, approval_id=approval.id, input=approval.parameters,
+                risk_level=RiskLevel.WRITE, approval_id=approval.id,
+                input=dict(approval.parameters),
             ))
         except Exception:
             self.approvals.mark_failed(approval.id, {"error": "memory_write_failed"})
@@ -95,7 +96,7 @@ class MemoryAgent:
         if action == "search":
             result = await self.tools.invoke(ToolInvocation(
                 tool_name=name, agent_name=self.definition.name,
-                risk_level=RiskLevel.READ, input=arguments,
+                risk_level=RiskLevel.READ, input=dict(arguments),
             ))
             return result.output["result"]
 
@@ -111,8 +112,8 @@ class MemoryAgent:
         )
         await self.approvals.flush()
         excerpt = text if len(text) <= 400 else text[:400] + "…"
-        record = f" {arguments['id']}" if action == "update" else ""
-        return (f"¿Confirmas {command} el recuerdo{record}?\n"
+        record_label = f" {arguments['id']}" if action == "update" else ""
+        return (f"¿Confirmas {command} el recuerdo{record_label}?\n"
                 f"«{excerpt}»\nResponde «confirmo» para aplicar el cambio.")
 
     async def _confirm(self, conversation: UUID, scope: dict[str, str]) -> str:

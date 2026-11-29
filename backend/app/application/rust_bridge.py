@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -18,6 +18,7 @@ from app.application.context_builder import ContextSource, redact
 from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
 from app.domain.models import Channel, ChatResponse, IncomingMessage
@@ -91,7 +92,10 @@ class RustBridge:
         self.handle = handle
         self.pending_approvals = pending_approvals
         self.context_token = os.getenv("ARTEMIS_CONTEXT_TOKEN", "")
-        self.context_source = ContextSource(getattr(store, "context", None), MemoryManager())
+        context_store = getattr(store, "context", None)
+        self.context_source = (
+            ContextSource(context_store, MemoryManager()) if context_store is not None else None
+        )
         self.tasks: list[asyncio.Task[None]] = []
 
     async def settings(self) -> BridgeSettings:
@@ -199,7 +203,7 @@ class RustBridge:
             "actions_remaining": actions_remaining,
         }
         outcome = Outcome()
-        store = self.context_source.store
+        store = self.context_source.store if self.context_source else None
         if store and order:
             try:
                 settings = await store.effective(f"agent:{row['channel']}:{row['bot']}", order)
@@ -222,7 +226,7 @@ class RustBridge:
             results = "\n\n".join(item["result"] for item in observations)
             await self.store.finish(row, (results + "\n\n" if results else "") + BASIC, None)
 
-    async def _decide(self, payload: dict, *, context_auth: bool = False) -> Outcome:
+    async def _decide(self, payload: dict[str, Any], *, context_auth: bool = False) -> Outcome:
         try:
             path = "/v1/context/decide" if context_auth else "/v1/decide"
             response = await self.request(
@@ -232,25 +236,27 @@ class RustBridge:
         except (httpx.HTTPError, ValidationError):
             return Outcome()
 
-    async def _context_decision(self, row, context: dict, request: dict,
-                                turn: TurnPayload, settings: dict) -> Outcome:
+    async def _context_decision(
+        self, row: Mapping[str, Any], context: dict[str, Any], request: dict[str, Any],
+        turn: TurnPayload, settings: dict[str, ContextSettings],
+    ) -> Outcome:
         source = self.context_source
-        if not isinstance(source, ContextSource):
+        if source is None:
             return Outcome()
         context = {**context, "approvals": [
             {"id": str(item.id), "agent": item.agent_name}
             for item in self.pending_approvals(row["conversation"])
             if str(item.id) in turn["approval_ids"]
         ]}
-        optimized: dict[str, dict] = {}
+        optimized: dict[str, dict[str, Any]] = {}
         summaries: dict[str, bool] = {}
         fallback = [p for p, value in settings.items() if value.fallback == "legacy"]
         if len(self.context_token) >= 32:
             try:
-                for provider, options in settings.items():
-                    if options.enabled:
+                for provider, provider_options in settings.items():
+                    if provider_options.enabled:
                         optimized[provider], _, summaries[provider] = await source.prepare(
-                            row, context, INSTRUCTIONS, {provider: options}, persist=True,
+                            row, context, INSTRUCTIONS, {provider: provider_options}, persist=True,
                         )
             except (asyncpg.PostgresError, OSError, TimeoutError):
                 logger.warning("No se pudieron preparar candidatos de contexto")

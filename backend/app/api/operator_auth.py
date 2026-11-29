@@ -19,10 +19,16 @@ LOGOUT = "/api/v1/auth/logout"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
+def require_api_auth() -> bool:
+    return os.getenv("ARTEMIS_REQUIRE_AUTH") == "true"
+
+
 @asynccontextmanager
 async def operator_auth_lifespan(app: FastAPI) -> AsyncIterator[None]:
     origin = os.getenv("ARTEMIS_AUTH_ORIGIN", "")
     if not origin:
+        if require_api_auth() and not os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip():
+            raise RuntimeError("Configura autenticación antes de arrancar Artemis.")
         yield
         return
     url = urlsplit(origin)
@@ -81,7 +87,7 @@ async def credentials(request: Request) -> tuple[str, str]:
             password.encode()
             if 1 <= len(username) <= 64 and 1 <= len(password) <= 256:
                 return username, password
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, RecursionError):
         pass
     raise HTTPException(400, "Solicitud de inicio de sesión inválida.")
 
@@ -91,7 +97,7 @@ def install_operator_auth(app: FastAPI) -> None:
     async def auth_status(request: Request) -> JSONResponse:
         store = get_store(request)
         if store is None:
-            required = bool(os.getenv("ARTEMIS_ADMIN_TOKEN"))
+            required = bool(os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip())
             return auth_response({"authentication_required": required})
         return auth_response({
             "authentication_required": True,

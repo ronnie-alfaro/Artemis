@@ -102,6 +102,8 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
     turn = uuid4()
     bot = f"test-{conversation}"
     scope = f"agent:{channel}:{bot}"
+    # Provider cooldown belongs to the bridge process, so each scenario has its own IDs.
+    primary, backup = f"primary-{channel}", f"backup-{channel}"
     runtime = SimpleNamespace(
         status=lambda: SimpleNamespace(agent_name=bot),
         capabilities=AsyncMock(return_value=["seerr.media"]),
@@ -124,10 +126,10 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
     }
     try:
         await store.context.save(scope, {"enabled": True, "semantic_memory": False})
-        await store.save_providers(channel, bot, ["primary", "backup"])
+        await store.save_providers(channel, bot, [primary, backup])
         await store.enqueue(turn, channel, bot, conversation, payload)
         row = await store.context.turn(channel, bot, conversation)
-        settings = await store.context.effective(scope, ["primary"])
+        settings = await store.context.effective(scope, [primary])
         context = {
             **payload, "message": payload["text"], "observations": [], "actions_remaining": 4,
         }
@@ -136,15 +138,15 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
         )
         response = await bridge.request(
             "POST", "/v1/context/preview", timeout=5, context_auth=True,
-            payload={"provider": "primary", "context": prepared},
+            payload={"provider": primary, "context": prepared},
         )
         preview = response.json()
         assert preview["capabilities"] == ["seerr.media"]
         assert "Soy Artemis" in preview["prompt"]
         context_request = {
-            "providers": ["primary"], "prompt": "",
+            "providers": [primary], "prompt": "",
             "actions_remaining": 4, "capabilities": ["seerr.media"],
-            "contexts": {"primary": prepared}, "scope": f"{channel}:{bot}:{conversation}",
+            "contexts": {primary: prepared}, "scope": f"{channel}:{bot}:{conversation}",
         }
         unauthenticated = await bridge.client.post(BRIDGE + "/v1/context/decide",
                                                    json=context_request)
@@ -155,7 +157,7 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
         changed = {**prepared, "skills": [*prepared["skills"], {
             "capability": "other.read", "description": "irrelevante", "help": "",
         }]}
-        next_request = {**context_request, "contexts": {"primary": changed}}
+        next_request = {**context_request, "contexts": {primary: changed}}
         outcome = await bridge._decide(next_request, context_auth=True)
         assert not outcome.attempts[0].cache_hit
         assert await bridge.process_turn()
@@ -163,13 +165,13 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
         assert await bridge.process_turn()
         handler.assert_awaited_once()
         assert await bridge.deliver()
-        assert await store.last_provider(channel, bot) == "backup"
+        assert await store.last_provider(channel, bot) == backup
         samples = [item for item in await store.context.metrics() if item["conversation"]
                    == conversation]
-        initial = next(item for item in reversed(samples) if item["provider"] == "primary")
+        initial = next(item for item in reversed(samples) if item["provider"] == primary)
         assert initial["values"]["estimated_tokens"] == preview["estimated_tokens"]
         assert initial["values"]["usage"] is None
-        assert any(item["provider"] == "backup" and item["values"]["status"] == "ok"
+        assert any(item["provider"] == backup and item["values"]["status"] == "ok"
                    for item in samples)
         assert (await store.context.revisions(scope))[0]["config"]["enabled"]
     finally:

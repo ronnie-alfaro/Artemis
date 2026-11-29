@@ -8,3 +8,8 @@ tests
 .env
 .git
 *.pyc
+.env.*
+**/.env
+**/.env.*
+._*
+**/._*
