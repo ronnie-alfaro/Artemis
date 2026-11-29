@@ -74,3 +74,8 @@
 .bridge-settings-form > label:not(.bridge-enabled) { display: grid; gap: 6px; min-width: 0; }
 .bridge-settings-form > .bridge-enabled { display: flex; align-items: center; gap: 7px; flex-basis: 100%; }
 .bridge-enabled > input { margin: 0; }
+
+.sign-in {
+  min-height: 100svh;
+  background: #0d102e url("/images/artemis-login-temple.webp") 16% center / cover no-repeat;
+}
