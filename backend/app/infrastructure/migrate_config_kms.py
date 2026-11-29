@@ -13,6 +13,7 @@ from app.infrastructure.config_cipher import (
     LocalConfigurationCipher,
     configured_cipher,
 )
+from app.infrastructure.openbao_cipher import OpenBaoConfigurationCipher
 
 # SQL identifiers are fixed. Never accept arbitrary tables/columns from the command line.
 TABLES = (
@@ -37,9 +38,12 @@ TABLES = (
 )
 
 
-async def migrate(apply: bool, *, local: bool = False) -> None:
+async def migrate(apply: bool, *, local: bool = False, openbao: bool = False) -> None:
     cipher = configured_cipher()
-    expected = LocalConfigurationCipher if local else KmsConfigurationCipher
+    expected = (
+        OpenBaoConfigurationCipher if openbao else
+        LocalConfigurationCipher if local else KmsConfigurationCipher
+    )
     if not isinstance(cipher, expected):
         raise RuntimeError("El servidor debe usar el tipo de cifrado elegido antes de migrar.")
     database_url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
@@ -92,10 +96,12 @@ def main() -> None:
     parser.add_argument(
         "--apply", action="store_true", help="Aplicar; por defecto solo cuenta registros"
     )
-    parser.add_argument("--local", action="store_true", help="Migrar a AES-GCM local")
+    targets = parser.add_mutually_exclusive_group()
+    targets.add_argument("--local", action="store_true", help="Migrar a AES-GCM local")
+    targets.add_argument("--openbao", action="store_true", help="Migrar a OpenBao Transit")
     args = parser.parse_args()
     try:
-        asyncio.run(migrate(args.apply, local=args.local))
+        asyncio.run(migrate(args.apply, local=args.local, openbao=args.openbao))
     except Exception:
         raise SystemExit(
             "La migración no se completó. Revisa PostgreSQL y la configuración de cifrado. "

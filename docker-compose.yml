@@ -4,6 +4,7 @@ services:
     group_add: ["10002"]
     volumes:
       - memory-data:/data/memory
+      - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
       - ${ARTEMIS_CODEX_STATE_DIR:-/var/lib/artemis-codex}/queue:/data/codex
       - ${ARTEMIS_ANTIGRAVITY_STATE_DIR:-/var/lib/artemis-antigravity}/queue:/data/antigravity
     environment:
@@ -26,6 +27,7 @@ services:
       SEERR_API_KEY: ${SEERR_API_KEY:-}
       TMDB_RAT: ${TMDB_RAT:-}
       TMDB_API: ${TMDB_API:-}
+      ARTEMIS_OPENBAO_ENABLED: ${ARTEMIS_OPENBAO_ENABLED:-false}
       ARTEMIS_KMS_KEY_ID: ${ARTEMIS_KMS_KEY_ID:-}
       AWS_REGION: ${AWS_REGION:-}
       ARTEMIS_CONFIG_ENCRYPTION_KEY: ${ARTEMIS_CONFIG_ENCRYPTION_KEY:-}
@@ -37,7 +39,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    networks: [internal, whatsapp-egress, seerr, bridge-internal]
+    networks: [internal, whatsapp-egress, seerr, bridge-internal, secrets-internal]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -84,6 +86,33 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
+  openbao:
+    image: openbao/openbao:2.7.0@sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315
+    entrypoint: [bao]
+    command: ["server", "-config=/openbao/config/server.hcl"]
+    environment:
+      BAO_ADDR: https://openbao:8200
+      BAO_CACERT: /openbao/tls/server.crt
+    restart: unless-stopped
+    networks: [secrets-internal]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./infra/openbao/server.hcl:/openbao/config/server.hcl:ro
+      - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/tls:/openbao/tls:ro
+      - openbao-data:/openbao/file
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
   postgres:
     image: postgres:16-alpine
     environment:
@@ -100,7 +129,10 @@ services:
 volumes:
   memory-data:
   postgres-data:
+  openbao-data:
 networks:
+  secrets-internal:
+    internal: true
   internal:
     internal: true
   edge: {}

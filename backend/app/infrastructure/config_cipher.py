@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import os
+from pathlib import Path
 from typing import Any, Protocol
 
 from cryptography.exceptions import InvalidTag
@@ -126,7 +127,7 @@ def configuration_cipher(value: str | ConfigurationCipher) -> ConfigurationCiphe
     return LocalConfigurationCipher(value) if isinstance(value, str) else value
 
 
-def configured_cipher() -> ConfigurationCipher | None:
+def existing_configuration_cipher() -> ConfigurationCipher | None:
     key_id = os.getenv("ARTEMIS_KMS_KEY_ID")
     legacy_key = os.getenv("ARTEMIS_CONFIG_ENCRYPTION_KEY")
     if key_id:
@@ -148,3 +149,12 @@ def configured_cipher() -> ConfigurationCipher | None:
         )
         return KmsConfigurationCipher(client, key_id, legacy_key)
     return LocalConfigurationCipher(legacy_key) if legacy_key else None
+
+
+def configured_cipher() -> ConfigurationCipher | None:
+    existing = existing_configuration_cipher()
+    if os.getenv("ARTEMIS_OPENBAO_ENABLED") == "true":
+        from app.infrastructure.openbao_cipher import OpenBaoConfigurationCipher
+
+        return OpenBaoConfigurationCipher(Path("/run/artemis-openbao"), existing)
+    return existing
