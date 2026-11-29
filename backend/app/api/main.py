@@ -372,8 +372,9 @@ def create_app() -> FastAPI:
         )
         channel_store = None
         if database_url and encryption_key:
-            channel_store = PostgresChannelConfigurationStore(database_url, encryption_key)
-            await channel_store.start()
+            channel_store = await PostgresChannelConfigurationStore.for_installation(
+                database_url, encryption_key,
+            )
 
         images = (ImageIngestion(orchestrator.interaction_memory.memory)
                   if orchestrator.interaction_memory else None)

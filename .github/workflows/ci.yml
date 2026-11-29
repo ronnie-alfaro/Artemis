@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
+      ARTEMIS_TEST_ACCOUNT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/artemis_test
       ARTEMIS_BRIDGE_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5432/artemis_test
       ARTEMIS_BRIDGE_TEST_URL: http://127.0.0.1:8091
       ARTEMIS_TEST_CURIOSITY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/artemis_test
