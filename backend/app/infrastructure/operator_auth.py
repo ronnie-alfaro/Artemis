@@ -1,0 +1,143 @@
+"""Password and session storage for the initial Artemis administrator."""
+from __future__ import annotations
+
+import asyncio
+import getpass
+import hashlib
+import os
+import secrets
+import sys
+from datetime import timedelta
+from uuid import uuid4
+
+import asyncpg
+
+USERNAME = "ronnie"
+SESSION_SECONDS = 8 * 60 * 60
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS artemis_users (
+    id uuid PRIMARY KEY,
+    username text NOT NULL UNIQUE,
+    role text NOT NULL CHECK (role = 'admin'),
+    password_salt bytea NOT NULL,
+    password_hash bytea NOT NULL,
+    failed_attempts integer NOT NULL DEFAULT 0,
+    locked_until timestamptz
+);
+CREATE TABLE IF NOT EXISTS artemis_user_sessions (
+    token_hash bytea PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES artemis_users(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+"""
+
+
+def password_hash(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(
+        password.encode(), salt=salt, n=2**17, r=8, p=1,
+        maxmem=256 * 1024**2, dklen=32,
+    )
+
+
+def token_hash(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+class OperatorAuth:
+    def __init__(self, database_url: str) -> None:
+        self.database_url = database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+
+    async def start(self) -> None:
+        self.pool = await asyncpg.create_pool(self.database_url, min_size=1, max_size=4)
+
+    async def close(self) -> None:
+        await self.pool.close()
+
+    async def provision(self, password: str) -> None:
+        salt = secrets.token_bytes(32)
+        digest = await asyncio.to_thread(password_hash, password, salt)
+        async with self.pool.acquire() as connection, connection.transaction():
+            await connection.execute(SCHEMA)
+            user_id = await connection.fetchval(
+                """INSERT INTO artemis_users (id, username, role, password_salt, password_hash)
+                   VALUES ($1, $2, 'admin', $3, $4)
+                   ON CONFLICT (username) DO UPDATE SET password_salt = EXCLUDED.password_salt,
+                   password_hash = EXCLUDED.password_hash, failed_attempts = 0, locked_until = NULL
+                   RETURNING id""",
+                uuid4(), USERNAME, salt, digest,
+            )
+            await connection.execute(
+                "DELETE FROM artemis_user_sessions WHERE user_id = $1", user_id,
+            )
+
+    async def login(self, username: str, password: str) -> tuple[str | None, bool]:
+        """Return a session token and whether the attempt was throttled."""
+        async with self.pool.acquire() as connection, connection.transaction():
+            # Bound expensive password verification across processes and replicas.
+            if not await connection.fetchval("SELECT pg_try_advisory_xact_lock(1949832101)"):
+                return None, True
+            user = await connection.fetchrow(
+                """SELECT *, locked_until > now() AS locked FROM artemis_users
+                   WHERE username = $1 FOR UPDATE""", USERNAME,
+            )
+            if user is None or user["locked"]:
+                return None, user is not None
+            digest = await asyncio.to_thread(password_hash, password, user["password_salt"])
+            if not (secrets.compare_digest(digest, user["password_hash"]) and username == USERNAME):
+                await connection.execute(
+                    """UPDATE artemis_users SET failed_attempts =
+                       CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_attempts + 1 END,
+                       locked_until = CASE WHEN locked_until IS NULL AND failed_attempts >= 4
+                       THEN now() + interval '5 minutes' ELSE NULL END WHERE id = $1""",
+                    user["id"],
+                )
+                return None, False
+            await connection.execute(
+                "UPDATE artemis_users SET failed_attempts = 0, locked_until = NULL WHERE id = $1",
+                user["id"],
+            )
+            await connection.execute("DELETE FROM artemis_user_sessions WHERE expires_at <= now()")
+            token = secrets.token_urlsafe(32)
+            await connection.execute(
+                "INSERT INTO artemis_user_sessions VALUES ($1, $2, now() + $3::interval)",
+                token_hash(token), user["id"], timedelta(seconds=SESSION_SECONDS),
+            )
+            return token, False
+
+    async def identity(self, token: str) -> dict[str, str] | None:
+        if len(token) != 43 or not token.isascii():
+            return None
+        row = await self.pool.fetchrow(
+            """SELECT u.username, u.role FROM artemis_user_sessions s
+               JOIN artemis_users u ON u.id = s.user_id
+               WHERE s.token_hash = $1 AND s.expires_at > now()""", token_hash(token),
+        )
+        return dict(row) if row else None
+
+    async def logout(self, token: str) -> None:
+        if len(token) == 43 and token.isascii():
+            await self.pool.execute(
+                "DELETE FROM artemis_user_sessions WHERE token_hash = $1", token_hash(token),
+            )
+
+
+async def provision(password: str) -> None:
+    store = OperatorAuth(os.environ["DATABASE_URL"])
+    await store.start()
+    try:
+        await store.provision(password)
+    finally:
+        await store.close()
+
+
+if __name__ == "__main__":
+    if not sys.stdin.isatty():
+        raise SystemExit("Se requiere una terminal interactiva.")
+    password = getpass.getpass("Nueva contraseña de ronnie: ")
+    if not 20 <= len(password) <= 256 or not password.strip():
+        raise SystemExit("Usa una contraseña de entre 20 y 256 caracteres.")
+    if password != getpass.getpass("Repite la contraseña: "):
+        raise SystemExit("Las contraseñas no coinciden.")
+    asyncio.run(provision(password))
+    print("Cuenta ronnie preparada. Se revocaron las sesiones anteriores.")

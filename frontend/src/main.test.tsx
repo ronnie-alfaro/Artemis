@@ -196,3 +196,29 @@ describe("Artemis en español", () => {
     expect(sessionStorage.getItem("artemis_admin_token")).toBe("correct-token");
   });
 });
+
+it("identifica al administrador con una sesión de cuenta y permite cerrarla", async () => {
+  sessionStorage.setItem("artemis_admin_token", "old-token");
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  fetchMock.mockImplementation((input, init) => {
+    switch (String(input)) {
+      case "/api/v1/auth/status":
+        return Promise.resolve(response({ authentication_required: true, account_login: true, user: null }));
+      case "/api/v1/auth/login":
+        return Promise.resolve(response({ user: { username: "ronnie", role: "admin" } }));
+      case "/api/v1/auth/logout":
+        return Promise.resolve(response({ user: null }));
+      default:
+        return originalFetch(input, init);
+    }
+  });
+
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "ronnie" } });
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "password for test only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar a Artemis" }));
+  expect(await screen.findByText("ronnie · Administrador")).toBeTruthy();
+  expect(sessionStorage.getItem("artemis_admin_token")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+  expect(await screen.findByRole("heading", { name: "Inicia sesión" })).toBeTruthy();
+});

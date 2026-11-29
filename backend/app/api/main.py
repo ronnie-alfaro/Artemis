@@ -34,6 +34,15 @@ from app.api.curiosity import router as curiosity_router
 from app.api.memory import install_memory_routes
 from app.api.minions import install_minion_routes
 from app.api.notifications import install_notification_routes
+from app.api.operator_auth import (
+    LOGIN,
+    LOGOUT,
+    STATUS,
+    get_store,
+    install_operator_auth,
+    operator_auth_lifespan,
+    session_identity,
+)
 from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
 from app.api.usenet import install_usenet_routes
@@ -442,8 +451,9 @@ def create_app() -> FastAPI:
             bridge_store = BridgeStore(database_url)
             await bridge_store.start()
             registry: AgentRegistry = orchestrator.registry  # type: ignore[attr-defined]
-            conversation_agent = registry.get("conversation")
-            assert isinstance(conversation_agent, ConversationAgent)
+            registered_agent = registry.get("conversation")
+            assert isinstance(registered_agent, ConversationAgent)
+            conversation_agent = registered_agent
             conversation_agent.bridge_store = bridge_store
             bridge = RustBridge(
                 bridge_store, bridge_url or "http://artemis-bridge:8091",
@@ -565,9 +575,16 @@ def create_app() -> FastAPI:
             if webhook_store:
                 await webhook_store.aclose()
 
+    @asynccontextmanager
+    async def combined_lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with operator_auth_lifespan(app), lifespan(app):
+            yield
+
     app = FastAPI(
-        title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json", lifespan=lifespan
+        title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json",
+        lifespan=combined_lifespan,
     )
+    install_operator_auth(app)
     app.include_router(curiosity_router)
     app.include_router(conversation_bridge_router)
     app.include_router(context_builder_router)
@@ -597,25 +614,33 @@ def create_app() -> FastAPI:
     async def correlation_id(request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = request.headers.get("x-request-id", str(uuid4()))
         admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN")
-        public_paths = {"/api/v1/health", "/api/v1/ready", "/api/v1/auth/status"}
+        store = get_store(request)
+        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT}
         if (
-            admin_token
+            (store is not None or admin_token)
             and request.url.path.startswith("/api/v1/")
             and request.url.path not in public_paths
             and not is_webhook_ingest(request.method, request.url.path)
-            and not secrets.compare_digest(
+        ):
+            legacy_authorized = bool(admin_token) and secrets.compare_digest(
                 request.headers.get("authorization", ""), f"Bearer {admin_token}"
             )
-        ):
-            return JSONResponse(
-                status_code=401,
-                content={
-                    "code": "unauthorized",
-                    "message": "Se requiere iniciar sesión",
-                    "request_id": request_id,
-                },
-                headers={"x-request-id": request_id},
-            )
+            if not legacy_authorized:
+                try:
+                    identity = await session_identity(request, store) if store else None
+                except HTTPException as exc:
+                    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+                if identity is None:
+                    return JSONResponse(
+                        status_code=401,
+                        content={
+                            "code": "unauthorized",
+                            "message": "Se requiere iniciar sesión",
+                            "request_id": request_id,
+                        },
+                        headers={"x-request-id": request_id},
+                    )
+                request.state.user = identity
         response = await call_next(request)
         response.headers["x-request-id"] = request_id
         REQUESTS.labels(path=request.url.path, status=str(response.status_code)).inc()
@@ -661,10 +686,6 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/ready")
     async def ready() -> dict[str, str]:
         return {"status": "ready"}
-
-    @app.get("/api/v1/auth/status")
-    async def auth_status() -> dict[str, bool]:
-        return {"authentication_required": bool(os.getenv("ARTEMIS_ADMIN_TOKEN"))}
 
     @app.get("/api/v1/skills/github/configuration")
     async def github_configuration() -> dict[str, object]:

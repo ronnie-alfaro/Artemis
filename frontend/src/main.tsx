@@ -1,3 +1,4 @@
+import { AccountSignIn, type AccountIdentity } from "./AccountSignIn";
 import { ChannelConfiguration } from "./ChannelConfiguration";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -128,11 +129,40 @@ export function App() {
   const [preferences, setPreferences] = useState<Preferences>(readPreferences);
   const [authRequired, setAuthRequired] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [authUnavailable, setAuthUnavailable] = useState(false);
+  const [accountLogin, setAccountLogin] = useState(false);
+  const [identity, setIdentity] = useState<AccountIdentity | null>(null);
+  const [logoutError, setLogoutError] = useState(false);
   const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem("artemis_admin_token")));
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
-  useEffect(() => { void fetch("/api/v1/auth/status").then(async response => { if (response.ok) setAuthRequired((await response.json()).authentication_required); }).catch(() => undefined).finally(() => setAuthChecked(true)); }, []);
+  useEffect(() => {
+    void fetch("/api/v1/auth/status").then(async response => {
+      if (!response.ok) throw new Error("auth status");
+      const status = await response.json();
+      setAuthRequired(status.authentication_required);
+      setAccountLogin(status.account_login === true);
+      setIdentity(status.user ?? null);
+      if (status.account_login) sessionStorage.removeItem("artemis_admin_token");
+    }).catch(() => setAuthUnavailable(true)).finally(() => setAuthChecked(true));
+  }, []);
+  useEffect(() => {
+    if (!accountLogin) return;
+    const expired = () => setIdentity(null);
+    window.addEventListener("artemis-session-expired", expired);
+    return () => window.removeEventListener("artemis-session-expired", expired);
+  }, [accountLogin]);
+  const logout = async () => {
+    setLogoutError(false);
+    try {
+      const response = await fetch("/api/v1/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("logout");
+      setIdentity(null);
+    } catch {
+      setLogoutError(true);
+    }
+  };
   useEffect(() => { let active = true; const check = async () => { try { const response = await fetch("/api/v1/health"); if (active) setHealth(response.ok ? "online" : "offline"); } catch { if (active) setHealth("offline"); } }; void check(); const timer = window.setInterval(() => { void check(); }, 20000); return () => { active = false; window.clearInterval(timer); }; }, []);
   useEffect(() => { document.documentElement.dataset.theme = preferences.theme; document.documentElement.dataset.motion = preferences.motion; document.documentElement.dataset.density = preferences.density; localStorage.setItem("artemis_preferences", JSON.stringify({ ...preferences, themeRevision: 2 })); }, [preferences]);
   useEffect(() => { const handler = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(value => !value); } if (event.key === "Escape") setSearchOpen(false); }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, []);
@@ -144,7 +174,9 @@ export function App() {
     setSearchOpen(false);
   };
   if (!authChecked) return <main className="boot-screen"><img src="/images/arty_final.png" alt="Artemis"/><p>Conectando tus herramientas…</p></main>;
-  if (authRequired && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
+  if (authUnavailable) return <main className="boot-screen"><p>No se pudo comprobar el acceso a Artemis.</p><button onClick={() => window.location.reload()}>Reintentar</button></main>;
+  if (accountLogin && !identity) return <AccountSignIn onAuthenticated={setIdentity}/>;
+  if (authRequired && !accountLogin && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
   const selected = navigation.find(item => item.id === route.view)!;
   const pages: Record<View, ReactNode> = {
     Overview: <Overview navigate={navigate}/>, Agents: <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>, Skills: <Skills apiFetch={apiFetch}/>,
@@ -153,7 +185,7 @@ export function App() {
     ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <Settings preferences={preferences} onChange={setPreferences}/>,
   };
-  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Artemis platform - Admin Console</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">{navigation.map(item => <button key={item.id} onClick={() => navigate(item.id)} className={route.view === item.id ? "active" : ""} aria-current={route.view === item.id ? "page" : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span>{route.view === item.id && <i className="nav-beam"/>}</button>)}</nav><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className="app-main"><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>Mi espacio</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions"><button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={route.view}>{pages[route.view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate}/>}</main>;
+  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Artemis platform - Admin Console</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">{navigation.map(item => <button key={item.id} onClick={() => navigate(item.id)} className={route.view === item.id ? "active" : ""} aria-current={route.view === item.id ? "page" : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span>{route.view === item.id && <i className="nav-beam"/>}</button>)}</nav><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className="app-main"><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>Mi espacio</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions">{identity && <><span>{identity.username} · Administrador</span><button onClick={() => void logout()}>Cerrar sesión</button>{logoutError && <span role="alert">No se pudo cerrar la sesión.</span>}</>}<button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={route.view}>{pages[route.view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate}/>}</main>;
 }
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<App/>);
