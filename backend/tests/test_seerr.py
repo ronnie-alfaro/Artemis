@@ -6,10 +6,18 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from app.api.main import build_orchestrator
+from app.api.main import build_orchestrator, create_app
 from app.application.approvals import ApprovalStore
-from app.domain.models import Channel, IncomingMessage, RiskLevel, ToolInvocation, utcnow
+from app.domain.models import (
+    Channel,
+    ChatResponse,
+    IncomingMessage,
+    RiskLevel,
+    ToolInvocation,
+    utcnow,
+)
 from app.domain.seerr import (
     MediaType,
     SeerrClientError,
@@ -267,7 +275,9 @@ def test_pending_rejects_malformed_response(payload: object) -> None:
 
 
 @pytest.mark.parametrize("empty", [False, True])
-def test_pending_intent_is_read_only_and_preserves_local_approval(empty: bool) -> None:
+def test_pending_intent_is_read_only_and_preserves_local_approval(
+    empty: bool, monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
     from app.domain.seerr import SeerrPendingRequest, SeerrPendingRequests
 
     class PendingSeerr(FakeSeerr):
@@ -281,25 +291,33 @@ def test_pending_intent_is_read_only_and_preserves_local_approval(empty: bool) -
             )
 
     fake = PendingSeerr()
-    orchestrator, conversation = build_orchestrator(fake), uuid4()
+    conversation = str(uuid4())
+    monkeypatch.setenv("ARTEMIS_MEMORY_DIR", str(tmp_path))
+    monkeypatch.setattr("app.api.main.configured_seerr_client", lambda: fake)
 
-    def send(content: str):
-        return asyncio.run(orchestrator.handle(IncomingMessage(
-            conversation_id=conversation, channel=Channel(name="rest"), content=content,
-        )))
+    with TestClient(create_app()) as client:
+        def send(content: str) -> ChatResponse:
+            response = client.post("/api/v1/chat", json={
+                "conversation_id": conversation, "content": content,
+            })
+            assert response.status_code == 200
+            return ChatResponse.model_validate(response.json())
 
-    first = send("ver títulos pendientes")
-    assert first.executions[0].agent_name == "seerr"
-    assert ("No hay títulos pendientes" if empty else "Dark") in first.message.content
-    if not empty:
-        assert "página 2" in first.message.content
-    send("pedir Dune")
-    selected = send("1")
-    approval_id = UUID(selected.executions[0].result.metadata["approval_id"])
-    send("solicitudes pendientes")
-    assert orchestrator.approvals.get(approval_id).status.value == "pending"
-    assert fake.created == 0
-    assert "Solicitud creada" in send("confirmo").message.content
+        first = send("ver títulos pendientes")
+        assert first.executions[0].agent_name == "seerr"
+        assert ("No hay títulos pendientes" if empty else "Dark") in first.message.content
+        if not empty:
+            assert "página 2" in first.message.content
+        send("pedir Dune")
+        selected = send("1")
+        assert selected.executions[0].result is not None
+        approval_id = selected.executions[0].result.metadata["approval_id"]
+        send("solicitudes pendientes")
+        approval = client.get(f"/api/v1/approvals/{approval_id}")
+        assert approval.status_code == 200
+        assert approval.json()["status"] == "pending"
+        assert fake.created == 0
+        assert "Solicitud creada" in send("confirmo").message.content
 
 
 def test_pending_unconfigured_error() -> None:

@@ -1,0 +1,21 @@
+.overview > .panel.console-heading {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.4vw, 24px);
+  padding: clamp(16px, 2.4vw, 28px);
+  border-inline-start: 3px solid var(--accent);
+}
+
+.console-heading img {
+  width: clamp(44px, 6vw, 64px);
+  height: auto;
+  flex: none;
+  object-fit: contain;
+}
+
+.console-heading h1 {
+  font-family: var(--pixel-title);
+  font-size: clamp(26px, 4vw, 48px);
+  line-height: 1.05;
+  margin: 0;
+}

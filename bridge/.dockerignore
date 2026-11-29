@@ -1,3 +1,8 @@
 target/
 ._*
 tests/
+.env
+.env.*
+**/.env
+**/.env.*
+**/._*

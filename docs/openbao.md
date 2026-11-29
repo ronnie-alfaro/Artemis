@@ -1,0 +1,35 @@
+# OpenBao dentro de Artemis
+
+OpenBao funciona junto a PostgreSQL y la API en el Compose principal. Solo la API y OpenBao están en la red privada `secrets-internal`. El servicio tiene almacenamiento persistente, TLS interno y auditoría con rotación de logs. No publica puertos.
+
+## Puesta en marcha
+
+Desde la raíz del repositorio y como administrador del host Docker:
+
+```bash
+python3 scripts/openbao_setup.py prepare
+docker compose up -d --no-deps openbao
+python3 scripts/openbao_setup.py bootstrap
+```
+
+El asistente inicializa OpenBao, comprueba Transit con un AppRole limitado a cifrar y descifrar las configuraciones de Artemis y revoca el token inicial de administración. La clave de apertura está en `/var/lib/artemis-openbao/recovery/unseal-key`. Haz una copia protegida fuera del servidor y separada del respaldo del volumen de OpenBao. Por defecto esta instalación de un nodo usa una sola clave de apertura. El modo de producción se basa en un sello Shamir; después de reiniciar OpenBao, ábrelo desde el host. El comando también aparece en los logs de cada arranque (`docker compose logs openbao`).
+
+```bash
+python3 scripts/openbao_setup.py unseal
+python3 scripts/openbao_setup.py verify
+```
+
+El directorio del host contiene TLS, las credenciales AppRole y la clave de apertura. La API monta solamente el certificado de confianza y el AppRole, en modo de solo lectura. Para usar otro directorio, configura `ARTEMIS_OPENBAO_STATE_DIR` en el Compose y pasa esa misma ruta con `--state-dir` en el asistente. Para proteger material criptográfico en memoria, mantén el swap del host deshabilitado o cifrado.
+
+## Activación y migración
+
+Tras verificar Transit, fija `ARTEMIS_OPENBAO_ENABLED=true` en el entorno del Compose y recrea la API. Las nuevas escrituras de credenciales usan Transit. PostgreSQL guarda el texto cifrado; OpenBao custodia la clave y deriva el cifrado según el propósito de la conexión. Ante un fallo de OpenBao, las escrituras nuevas fallan de forma explícita. La API sigue leyendo los registros preexistentes mediante sus claves anteriores. Esos registros y las credenciales que se inyectan por entorno pueden seguir funcionando mientras OpenBao esté sellado; los registros Transit requieren que esté abierto.
+
+Para migrar registros persistidos, conserva un respaldo de PostgreSQL anterior a la migración, así como sus claves anteriores. Mantén un respaldo del nuevo volumen y de su material de apertura por separado. El comando primero puede contar los registros pendientes, luego aplica la migración en una transacción:
+
+```bash
+docker compose exec -T artemis-api python -m app.infrastructure.migrate_config_kms --openbao
+docker compose exec -T artemis-api python -m app.infrastructure.migrate_config_kms --openbao --apply
+```
+
+El diseño actual cifra por tipo de conexión. El aislamiento de secretos entre cuentas exige añadir la identidad del propietario al contexto de Transit cuando las conexiones tengan dueño. Si desaparece el AppRole o necesitas modificar políticas, usa el procedimiento oficial de [generación de un token raíz con la clave de apertura](https://openbao.org/docs/commands/operator/generate-root/). El proceso normal de Artemis no utiliza ese token.

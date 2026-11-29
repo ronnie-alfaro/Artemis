@@ -129,3 +129,27 @@ def test_real_aws_sdk_contract_with_stubbed_responses():
 
         asyncio.run(run())
         stub.assert_no_pending_responses()
+
+
+def test_local_cipher_binds_new_records_and_reads_legacy_data():
+    async def run():
+        from app.infrastructure.config_cipher import LocalConfigurationCipher
+
+        key = Fernet.generate_key()
+        cipher = LocalConfigurationCipher(key.decode())
+        secret = b"private-token"
+        encrypted = await cipher.encrypt(secret, "channel:telegram")
+        assert encrypted.startswith(cipher.prefix)
+        assert secret not in encrypted
+        assert encrypted != await cipher.encrypt(secret, "channel:telegram")
+        assert await cipher.decrypt(encrypted, "channel:telegram") == secret
+        with pytest.raises(ConfigurationEncryptionError):
+            await cipher.decrypt(encrypted, "channel:whatsapp")
+        with pytest.raises(ConfigurationEncryptionError):
+            await cipher.decrypt(encrypted[:-1] + bytes([encrypted[-1] ^ 1]), "channel:telegram")
+        legacy = Fernet(key).encrypt(secret)
+        assert await cipher.decrypt(legacy, "channel:telegram") == secret
+        kms = KmsConfigurationCipher(Kms(), "key-id", key.decode())
+        assert await kms.decrypt(encrypted, "channel:telegram") == secret
+
+    asyncio.run(run())

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -20,17 +21,31 @@ from app.agents.codex import CodexAgent
 from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
 from app.agents.karakeep import KarakeepAgent
+from app.agents.memory import MemoryAgent
 from app.agents.seerr import SeerrAgent
 from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
+from app.agents.tmdb import TmdbAgent
 from app.agents.usenet import UsenetAgent
 from app.api.antigravity import install_antigravity_routes
 from app.api.codex import install_codex_routes
+from app.api.context_builder import router as context_builder_router
 from app.api.conversation_bridge import router as conversation_bridge_router
 from app.api.curiosity import router as curiosity_router
 from app.api.memory import install_memory_routes
 from app.api.minions import install_minion_routes
 from app.api.notifications import install_notification_routes
+from app.api.olympus import install_olympus
+from app.api.operator_auth import (
+    LOGIN,
+    LOGOUT,
+    STATUS,
+    get_store,
+    install_operator_auth,
+    operator_auth_lifespan,
+    require_api_auth,
+    session_identity,
+)
 from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
 from app.api.usenet import install_usenet_routes
@@ -89,7 +104,7 @@ from app.domain.seerr import (
     SeerrConfigurationStatus,
     SeerrSettings,
 )
-from app.domain.skills import TERRAQUAKE_CAPABILITY
+from app.domain.skills import MEMORY_CAPABILITY, TERRAQUAKE_CAPABILITY, TMDB_CAPABILITY
 from app.domain.usenet import UsenetClient, UsenetClientError
 from app.domain.whatsapp import (
     WhatsAppAgentProfile,
@@ -115,6 +130,7 @@ from app.infrastructure.seerr_unconfigured import UnconfiguredSeerrClient
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
 from app.infrastructure.telegram_http import HttpTelegramClient
+from app.infrastructure.tmdb import TmdbClient
 from app.infrastructure.usenet_config import PostgresUsenetConfigurationStore
 from app.infrastructure.usenet_http import HttpUsenetClient
 from app.infrastructure.webhook_events import PostgresWebhookEventStore
@@ -145,13 +161,17 @@ def build_orchestrator(
     approvals = ApprovalStore()
     tools = ToolRegistry(approvals)
     memory = MemoryManager()
-    for action in ("search", "remember", "forget"):
+    for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
+    memory_agent = MemoryAgent(tools, approvals)
+    agents.register(memory_agent)
     client = seerr_client or UnconfiguredSeerrClient()
     tools.register(SeerrRequestTool(client), authorized_agents={"seerr"})
     seerr_agent = SeerrAgent(client, tools, approvals)
     agents.register(seerr_agent)
+    tmdb_agent = TmdbAgent(configured_tmdb_client())
+    agents.register(tmdb_agent)
     karakeep = karakeep_client or UnconfiguredKarakeepClient()
     tools.register(KarakeepBookmarkTool(karakeep), authorized_agents={"karakeep"})
     karakeep_agent = KarakeepAgent(karakeep, tools, approvals)
@@ -187,7 +207,9 @@ def build_orchestrator(
     status_agent = StatusAgent(
         {
             capability.name: capability.help_text or capability.description
-            for agent in (*skill_agents, curiosity_agent, terraquake_agent)
+            for agent in (
+                *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+            )
             for capability in agent.definition.capabilities
         }
     )
@@ -220,11 +242,11 @@ def build_orchestrator(
         },
     )
     selectors = CompositeCapabilitySelector(
-        terraquake_agent, karakeep_agent, usenet_agent, seerr_agent,
+        terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
     )
     orchestrator = Orchestrator(
         CapabilityPlanner(agents, selectors), DAGExecutor(agents), sessions,
-        interaction_memory=InteractionMemory(memory, (codex_queue, antigravity_queue)),
+        interaction_memory=InteractionMemory(memory),
     )
     orchestrator.curiosity_tool = curiosity_tool  # type: ignore[attr-defined]
     orchestrator.reminders = reminders  # type: ignore[attr-defined]
@@ -238,6 +260,10 @@ def build_orchestrator(
     orchestrator.antigravity_queue = antigravity_queue  # type: ignore[attr-defined]
     orchestrator.registry = agents  # type: ignore[attr-defined]
     return orchestrator
+
+
+def configured_tmdb_client() -> TmdbClient:
+    return TmdbClient(os.getenv("TMDB_RAT", ""), os.getenv("TMDB_API", ""))
 
 
 def configured_seerr_client() -> SeerrClient | None:
@@ -428,8 +454,10 @@ def create_app() -> FastAPI:
             bridge_store = BridgeStore(database_url)
             await bridge_store.start()
             registry: AgentRegistry = orchestrator.registry  # type: ignore[attr-defined]
-            conversation_agent = registry.get("conversation")
-            assert isinstance(conversation_agent, ConversationAgent)
+            registered_agent = registry.get("conversation")
+            if not isinstance(registered_agent, ConversationAgent):
+                raise RuntimeError("El agente de conversación configurado no es válido.")
+            conversation_agent = registered_agent
             conversation_agent.bridge_store = bridge_store
             bridge = RustBridge(
                 bridge_store, bridge_url or "http://artemis-bridge:8091",
@@ -551,11 +579,22 @@ def create_app() -> FastAPI:
             if webhook_store:
                 await webhook_store.aclose()
 
+    @asynccontextmanager
+    async def combined_lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with operator_auth_lifespan(app), lifespan(app):
+            yield
+
     app = FastAPI(
-        title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json", lifespan=lifespan
+        title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json",
+        lifespan=combined_lifespan,
+        docs_url=None if require_api_auth() else "/docs",
+        redoc_url=None if require_api_auth() else "/redoc",
     )
+    install_operator_auth(app)
+    install_olympus(app)
     app.include_router(curiosity_router)
     app.include_router(conversation_bridge_router)
+    app.include_router(context_builder_router)
     app.state.orchestrator = orchestrator
     native = NativeTools(
         orchestrator.tools, orchestrator.approvals,  # type: ignore[attr-defined]
@@ -580,30 +619,48 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def correlation_id(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        request_id = request.headers.get("x-request-id", str(uuid4()))
-        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN")
-        public_paths = {"/api/v1/health", "/api/v1/ready", "/api/v1/auth/status"}
+        supplied_id = request.headers.get("x-request-id", "")
+        valid_id = re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", supplied_id)
+        request_id = supplied_id if valid_id else str(uuid4())
+        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip()
+        store = get_store(request)
+        path = request.url.path
+        metrics_path = path == "/metrics" or path.startswith("/metrics/")
+        controlled = path.startswith("/api/v1/") or metrics_path
+        headers = {"x-request-id": request_id}
+        if controlled:
+            headers["Cache-Control"] = "no-store"
+        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT}
         if (
-            admin_token
-            and request.url.path.startswith("/api/v1/")
-            and request.url.path not in public_paths
-            and not is_webhook_ingest(request.method, request.url.path)
-            and not secrets.compare_digest(
-                request.headers.get("authorization", ""), f"Bearer {admin_token}"
-            )
+            controlled
+            and (require_api_auth() or store is not None or admin_token)
+            and path not in public_paths
+            and not is_webhook_ingest(request.method, path)
         ):
-            return JSONResponse(
-                status_code=401,
-                content={
-                    "code": "unauthorized",
-                    "message": "Se requiere iniciar sesión",
-                    "request_id": request_id,
-                },
-                headers={"x-request-id": request_id},
+            legacy_authorized = bool(admin_token) and secrets.compare_digest(
+                request.headers.get("authorization", "").encode(), f"Bearer {admin_token}".encode(),
             )
+            if not legacy_authorized:
+                try:
+                    identity = await session_identity(request, store) if store else None
+                except HTTPException as exc:
+                    return JSONResponse({"detail": exc.detail}, exc.status_code, headers=headers)
+                if identity is None or identity["role"] != "admin":
+                    return JSONResponse(
+                        status_code=401 if identity is None else 403,
+                        content={
+                            "code": "unauthorized" if identity is None else "forbidden",
+                            "message": "Se requiere acceso de administrador",
+                            "request_id": request_id,
+                        },
+                        headers=headers,
+                    )
+                request.state.user = identity
         response = await call_next(request)
-        response.headers["x-request-id"] = request_id
-        REQUESTS.labels(path=request.url.path, status=str(response.status_code)).inc()
+        response.headers.update(headers)
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) or ("/metrics" if metrics_path else "unmatched")
+        REQUESTS.labels(path=route_path, status=str(response.status_code)).inc()
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -613,6 +670,13 @@ def create_app() -> FastAPI:
         if request.url.path.startswith("/api/v1/channels/"):
             return JSONResponse(
                 status_code=422, content={"detail": "Configuración del canal inválida."},
+            )
+        if request.url.path in {
+            "/api/v1/skills/seerr/configuration", "/api/v1/skills/karakeep/configuration",
+            "/api/v1/skills/usenet/configuration",
+        }:
+            return JSONResponse(
+                status_code=422, content={"detail": "Configuración de la conexión inválida."},
             )
         if request.url.path.startswith("/api/v1/curiosity/"):
             return JSONResponse(
@@ -646,10 +710,6 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/ready")
     async def ready() -> dict[str, str]:
         return {"status": "ready"}
-
-    @app.get("/api/v1/auth/status")
-    async def auth_status() -> dict[str, bool]:
-        return {"authentication_required": bool(os.getenv("ARTEMIS_ADMIN_TOKEN"))}
 
     @app.get("/api/v1/skills/github/configuration")
     async def github_configuration() -> dict[str, object]:
@@ -718,8 +778,10 @@ def create_app() -> FastAPI:
         configured_capabilities = {
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
+            MEMORY_CAPABILITY: True,
             "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,
+            TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,
             "usenet.downloads": app.state.usenet_configured,
             "antigravity.assistant": orchestrator.antigravity_queue.available,  # type: ignore[attr-defined]
@@ -1020,6 +1082,12 @@ def create_app() -> FastAPI:
             await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
         if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
             await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
+        if approval.agent_name == "memory" and approval.tool_name in {
+            "memory.remember", "memory.update",
+        } and "_conversation" in approval.parameters:
+            memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
+            if isinstance(memory_agent, MemoryAgent):
+                await memory_agent.approve_operation(approval)
         return orchestrator.approvals.get(approval_id)  # type: ignore[attr-defined,no-any-return]
 
     @app.post("/api/v1/approvals/{approval_id}/reject", response_model=ApprovalRequest)

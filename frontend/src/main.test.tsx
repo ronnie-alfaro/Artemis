@@ -40,42 +40,50 @@ describe("Artemis en español", () => {
   it("shows Spanish navigation and removes executions and approval pages", async () => {
     render(<App/>);
     const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Agentes", "Habilidades", "Herramientas", "Cerebro", "Curiosidad", "Canales", "Ajustes"]);
+    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Agentes", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes"]);
     expect(screen.queryByText("Runs")).toBeNull(); expect(screen.queryByText("Approvals")).toBeNull();
     expect(screen.queryByRole("button", { name: "Webhooks" })).toBeNull();
-    expect(await screen.findByText("WhatsApp en marcha")).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "Consola de administración", level: 1 })).toBeDefined();
   });
 
-  it("submits an exploration and presents operations returned by the server", async () => {
-    const endpoint = "/api/v1/curiosity/explorations";
-    const objective = "Consultar facturas";
-    const specification = '{"openapi":"3.1.0"}';
-    const report = {
-      id: "test-report",
-      objective,
-      status: "ANALYZED",
-      created_at: "2026-01-01T00:00:00Z",
-      history: ["DISCOVERED", "ANALYZED"],
-      specification_version: "3.1.0",
-      operations: [{ method: "GET", path: "/invoices", parameters: [], responses: ["200"] }],
-    };
-    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+  it("shows only the existing Artemis logo followed by the console title", async () => {
+    const { container } = render(<App/>);
+    const title = await screen.findByRole("heading", { name: "Consola de administración", level: 1 });
+    const heading = title.parentElement!;
+    const logo = within(heading).getByRole("img", { name: "Artemis" });
+    expect(logo.getAttribute("src")).toBe("/images/arty_final.png");
+    expect([...heading.children]).toEqual([logo, title]);
+    expect(container.querySelectorAll(".artemis-mascot canvas")).toHaveLength(2);
+  });
+
+  it("places WhatsApp Curiosidad under Meta Habilidades", async () => {
+    window.location.hash = "#/curiosidad";
+    render(<App/>);
+    expect(await screen.findByRole("heading", { name: "Meta Habilidades" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Curiosidad" })).toBeDefined();
+    expect(screen.getByText("Aprende esta API URL_OPENAPI_JSON")).toBeDefined();
+  });
+
+  it("shows learning and finished jobs alongside notifications on Inicio", async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const path = String(input);
-      if (path === endpoint && init?.method === "POST") {
-        expect(JSON.parse(String(init.body))).toEqual({ objective, specification });
-        return Promise.resolve(response(report));
-      }
-      return Promise.resolve(response(path === endpoint ? [] : {}));
+      if (path === "/api/v1/activity/memories") return Promise.resolve(response([
+        { id: "learn", text: "Aprendí a usar Curiosidad.", metadata: { kind: "learning", created_at: "2026-01-01T00:00:00Z" } },
+      ]));
+      if (path === "/api/v1/skills/codex/jobs") return Promise.resolve(response([
+        { id: "job", status: "completed", created_at: 1767225600 },
+      ]));
+      if (path.includes("/notifications/history")) return Promise.resolve(response([
+        { id: "notice", title: "Película disponible", source: "seerr", whatsapp_status: "sent", received_at: "2026-01-01T00:00:00Z" },
+      ]));
+      if (path.endsWith("/jobs") || path.endsWith("/reminders")) return Promise.resolve(response([]));
+      return Promise.resolve(response({}));
     });
     render(<App/>);
-    fireEvent.click(await screen.findByRole("button", { name: "Curiosidad" }));
-    await screen.findByText("Todavía no hay exploraciones.");
-    fireEvent.change(screen.getByLabelText("Objetivo"), { target: { value: objective } });
-    fireEvent.change(screen.getByLabelText("Especificación JSON sin credenciales"), {
-      target: { value: specification },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Analizar especificación" }));
-    expect(await screen.findByText("GET /invoices")).toBeDefined();
+    expect(await screen.findByText("Aprendí a usar Curiosidad.")).toBeDefined();
+    expect(screen.getByText("Artemis completó una tarea")).toBeDefined();
+    expect(screen.getByText("Película disponible")).toBeDefined();
+    expect(screen.queryByText(/Cualquier forma, sensación/)).toBeNull();
   });
 
   it("shows Telegram in Channels before the bot is configured", async () => {
@@ -187,4 +195,68 @@ describe("Artemis en español", () => {
     await screen.findByRole("navigation");
     expect(sessionStorage.getItem("artemis_admin_token")).toBe("correct-token");
   });
+});
+
+it("identifica al administrador con una sesión de cuenta y permite cerrarla", async () => {
+  sessionStorage.setItem("artemis_admin_token", "old-token");
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  fetchMock.mockImplementation((input, init) => {
+    switch (String(input)) {
+      case "/api/v1/auth/status":
+        return Promise.resolve(response({ authentication_required: true, account_login: true, user: null }));
+      case "/api/v1/auth/login":
+        return Promise.resolve(response({ user: { username: "ronnie", role: "admin" } }));
+      case "/api/v1/auth/logout":
+        return Promise.resolve(response({ user: null }));
+      default:
+        return originalFetch(input, init);
+    }
+  });
+
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Usuario"), { target: { value: "ronnie" } });
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "password for test only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar a Artemis" }));
+  expect(await screen.findByText("ronnie · Administrador")).toBeTruthy();
+  expect(sessionStorage.getItem("artemis_admin_token")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+  expect(await screen.findByRole("heading", { name: "Inicia sesión" })).toBeTruthy();
+});
+
+it("separa la navegación personal y el directorio de Olympus", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  let pending = false;
+  fetchMock.mockImplementation((input, init) => {
+    if (String(input) === "/api/v1/auth/status") {
+      return Promise.resolve(response({
+        authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+      }));
+    }
+    if (String(input) === "/api/v1/olympus/users") {
+      if (init?.method === "POST") {
+        pending = JSON.parse(String(init.body)).username === "cuenta_prueba";
+        return Promise.resolve(response({ status: "pending" }, 201));
+      }
+      return Promise.resolve(response({ users: [
+        { id: "admin", username: "ronnie", role: "admin", status: "active" },
+        ...(pending ? [{ id: "candidate", username: "cuenta_prueba", role: "user", status: "pending" }] : []),
+      ], events: [] }));
+    }
+    return originalFetch(input, init);
+  });
+
+  render(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+  expect(within(nav).queryByRole("button", { name: "Cerebro" })).toBeNull();
+  expect(within(nav).getByRole("button", { name: "Conexiones" })).toBeTruthy();
+  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  await screen.findByRole("heading", { name: "Usuarios" });
+  await screen.findByRole("button", { name: "Revocar otras sesiones" });
+  expect(window.location.pathname).toBe("/olympus");
+  expect(within(nav).getByRole("button", { name: "Cerebro" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Nombre de usuario"), { target: { value: "cuenta_prueba" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preparar cuenta" }));
+  expect(await screen.findByRole("button", { name: "Suspender cuenta_prueba" })).toBeTruthy();
+  fireEvent.click(within(nav).getByRole("button", { name: "Mi espacio" }));
+  expect(await screen.findByRole("heading", { name: "Inicio" })).toBeTruthy();
 });

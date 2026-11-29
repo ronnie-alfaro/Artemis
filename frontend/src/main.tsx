@@ -1,12 +1,15 @@
+import { AccountSignIn, type AccountIdentity } from "./AccountSignIn";
 import { ChannelConfiguration } from "./ChannelConfiguration";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Agents, type AgentChannel } from "./Agents";
 import { Skills } from "./Skills";
+import { ContextBuilder } from "./ContextBuilder";
 import { Brain } from "./Brain";
-import { Curiosity } from "./Curiosity";
 import { Tools } from "./Tools";
 import { Overview } from "./Overview";
+import { Olympus } from "./Olympus";
+import { Webhooks } from "./Webhooks";
 import { ArtemisMascot } from "./pixel/ArtemisMascot";
 import { apiFetch } from "./api";
 import { Icon, PageHeader, StatusTag, type IconName } from "./ui";
@@ -14,22 +17,47 @@ import "./styles.css";
 import "./skills.css";
 import "./pixel/theme.css";
 
-type View = "Overview" | "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "Curiosity";
+type View = "Overview" | "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel };
 type Preferences = { theme: "dark" | "light"; motion: "full" | "reduced"; density: "comfortable" | "compact" };
-const navigation: { id: View; label: string; icon: IconName; path: string; description: string }[] = [
+type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
+const navigation: NavigationItem[] = [
   { id: "Overview", label: "Inicio", icon: "home", path: "inicio", description: "Tus herramientas, de un vistazo" },
   { id: "Agents", label: "Agentes", icon: "agents", path: "agentes", description: "Conversaciones y habilidades asignadas" },
   { id: "Skills", label: "Habilidades", icon: "skills", path: "habilidades", description: "Seerr, Karakeep, Usenet, Codex y Antigravity" },
   { id: "Tools", label: "Herramientas", icon: "tools", path: "herramientas", description: "Notificaciones, webhooks y recordatorios" },
   { id: "Brain", label: "Cerebro", icon: "brain", path: "cerebro", description: "Memoria vectorial, herramientas nativas y minions" },
-  { id: "Curiosity", label: "Curiosidad", icon: "search", path: "curiosidad", description: "Exploraciones de especificaciones API" },
+  { id: "ContextBuilder", label: "Context Builder", icon: "brain", path: "context-builder", description: "Presupuestos, PERSONA y simulación del contexto" },
   { id: "Channels", label: "Canales", icon: "channels", path: "canales", description: "Tus conexiones con WhatsApp y Telegram" },
   { id: "Settings", label: "Ajustes", icon: "settings", path: "ajustes", description: "Haz que este espacio sea tuyo" },
 ];
+const olympusUsers: NavigationItem = {
+  id: "Olympus", label: "Usuarios", icon: "agents", path: "usuarios", description: "Directorio y sesiones",
+};
+
+const userNavigation = navigation.filter(item =>
+  ["Overview", "Agents", "Channels", "Tools", "Settings"].includes(item.id),
+).map(item => item.id === "Channels" ? { ...item, label: "Conexiones" }
+  : item.id === "Tools" ? { ...item, label: "Recordatorios" } : item);
+const adminNavigation = [
+  olympusUsers,
+  ...navigation.filter(item => ["Skills", "Brain", "ContextBuilder"].includes(item.id)),
+  { id: "Tools", label: "Webhooks", icon: "webhook", path: "webhooks", description: "Eventos entrantes" } satisfies NavigationItem,
+];
+
+function isAdminView(route: Route) {
+  return ["Olympus", "Skills", "Brain", "ContextBuilder"].includes(route.view) || route.tool === "webhooks";
+}
+
 function readRoute(): Route {
   const [path, detail] = window.location.hash.replace(/^#\/?/, "").split("/");
+  if (window.location.pathname.replace(/\/$/, "") === "/olympus") {
+    if (path === "webhooks") return { view: "Tools", tool: "webhooks" };
+    const section = adminNavigation.find(item => item.path === path);
+    return { view: section?.id ?? "Olympus" };
+  }
+  if (path === "curiosidad") return { view: "Skills" };
   const match = navigation.find(item => item.path === path);
   const view = match?.id ?? "Overview";
   if (view === "Tools" && (detail === "notifications" || detail === "webhooks" || detail === "reminders")) {
@@ -94,14 +122,17 @@ function Settings({ preferences, onChange }: { preferences: Preferences; onChang
   const update = (value: Partial<Preferences>) => onChange({ ...preferences, ...value });
   return <><PageHeader eyebrow="ESTE ESPACIO ES TUYO" title="Ajustes" description="Elige cómo se ve y cómo se mueve tu central de mando."/><div className="settings-grid"><section className="panel"><span className="settings-icon"><Icon name="moon"/></span><h3>Apariencia</h3><p>De madrugada o a plena luz. Elige tu ambiente.</p><div className="preference-options"><button aria-pressed={preferences.theme === "dark"} onClick={() => update({ theme: "dark" })}><Icon name="moon"/>Tema oscuro</button><button aria-pressed={preferences.theme === "light"} onClick={() => update({ theme: "light" })}><Icon name="sun"/>Tema claro</button></div></section><section className="panel"><span className="settings-icon"><Icon name="bolt"/></span><h3>Movimiento</h3><p>Animaciones con personalidad, a tu ritmo. También respetamos las preferencias de tu dispositivo.</p><div className="preference-options"><button aria-pressed={preferences.motion === "full"} onClick={() => update({ motion: "full" })}>Animaciones completas</button><button aria-pressed={preferences.motion === "reduced"} onClick={() => update({ motion: "reduced" })}>Menos movimiento</button></div></section><section className="panel"><span className="settings-icon"><Icon name="home"/></span><h3>Densidad</h3><p>Más aire o más información en el mismo espacio.</p><div className="preference-options"><button aria-pressed={preferences.density === "comfortable"} onClick={() => update({ density: "comfortable" })}>Cómoda</button><button aria-pressed={preferences.density === "compact"} onClick={() => update({ density: "compact" })}>Compacta</button></div></section><section className="panel personal-note"><Icon name="check"/><h3>Tu panel, tus preferencias</h3><p>Estos ajustes se guardan en este navegador. Tus conexiones, mensajes y recordatorios siguen en tu servidor.</p><div className="key-hint"><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>para moverte por Artemis</span></div></section></div></>;
 }
-function CommandPalette({ close, navigate }: { close: () => void; navigate: (view: View, tool?: ToolId) => void }) {
+function CommandPalette({ close, navigate, menu, legacy }: {
+  close: () => void; navigate: (view: View, tool?: ToolId) => void;
+  menu: NavigationItem[]; legacy: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const destinations = [...navigation.map(item => ({ ...item, view: item.id, tool: undefined as ToolId | undefined })),
+  const destinations = [...menu.map(item => ({ ...item, view: item.id, tool: item.path === "webhooks" ? "webhooks" as const : undefined })), ...(legacy ? [
     { id: "reminders", label: "Recordatorios", description: "Un mensaje y su disparador", icon: "clock" as IconName, view: "Tools" as View, tool: "reminders" as ToolId },
     { id: "notifications", label: "Notificaciones", description: "Envía un aviso directamente", icon: "bell" as IconName, view: "Tools" as View, tool: "notifications" as ToolId },
-    { id: "webhooks", label: "Webhooks", description: "Eventos de tus aplicaciones", icon: "webhook" as IconName, view: "Tools" as View, tool: "webhooks" as ToolId }];
+    { id: "webhooks", label: "Webhooks", description: "Eventos de tus aplicaciones", icon: "webhook" as IconName, view: "Tools" as View, tool: "webhooks" as ToolId }] : [])];
   const fold = (value: string) => value.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
   const search = fold(query.trim());
   const score = (label: string) => fold(label) === search ? 0 : fold(label).startsWith(search) ? 1 : fold(label).includes(search) ? 2 : 3;
@@ -127,32 +158,90 @@ export function App() {
   const [preferences, setPreferences] = useState<Preferences>(readPreferences);
   const [authRequired, setAuthRequired] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [authUnavailable, setAuthUnavailable] = useState(false);
+  const [accountLogin, setAccountLogin] = useState(false);
+  const [identity, setIdentity] = useState<AccountIdentity | null>(null);
+  const [logoutError, setLogoutError] = useState(false);
   const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem("artemis_admin_token")));
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
-  useEffect(() => { void fetch("/api/v1/auth/status").then(async response => { if (response.ok) setAuthRequired((await response.json()).authentication_required); }).catch(() => undefined).finally(() => setAuthChecked(true)); }, []);
+  useEffect(() => {
+    void fetch("/api/v1/auth/status").then(async response => {
+      if (!response.ok) throw new Error("auth status");
+      const status = await response.json();
+      setAuthRequired(status.authentication_required);
+      setAccountLogin(status.account_login === true);
+      setIdentity(status.user ?? null);
+      if (status.account_login) sessionStorage.removeItem("artemis_admin_token");
+    }).catch(() => setAuthUnavailable(true)).finally(() => setAuthChecked(true));
+  }, []);
+  useEffect(() => {
+    if (!accountLogin) return;
+    const expired = () => setIdentity(null);
+    window.addEventListener("artemis-session-expired", expired);
+    return () => window.removeEventListener("artemis-session-expired", expired);
+  }, [accountLogin]);
+  const logout = async () => {
+    setLogoutError(false);
+    try {
+      const response = await fetch("/api/v1/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("logout");
+      setIdentity(null);
+    } catch {
+      setLogoutError(true);
+    }
+  };
   useEffect(() => { let active = true; const check = async () => { try { const response = await fetch("/api/v1/health"); if (active) setHealth(response.ok ? "online" : "offline"); } catch { if (active) setHealth("offline"); } }; void check(); const timer = window.setInterval(() => { void check(); }, 20000); return () => { active = false; window.clearInterval(timer); }; }, []);
   useEffect(() => { document.documentElement.dataset.theme = preferences.theme; document.documentElement.dataset.motion = preferences.motion; document.documentElement.dataset.density = preferences.density; localStorage.setItem("artemis_preferences", JSON.stringify({ ...preferences, themeRevision: 2 })); }, [preferences]);
   useEffect(() => { const handler = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(value => !value); } if (event.key === "Escape") setSearchOpen(false); }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, []);
-  useEffect(() => { const handler = () => setRoute(readRoute()); window.addEventListener("hashchange", handler); return () => window.removeEventListener("hashchange", handler); }, []);
+  useEffect(() => {
+    const handler = () => setRoute(readRoute());
+    window.addEventListener("hashchange", handler);
+    window.addEventListener("popstate", handler);
+    return () => {
+      window.removeEventListener("hashchange", handler);
+      window.removeEventListener("popstate", handler);
+    };
+  }, []);
   const navigate = (view: View, detail?: ToolId | AgentChannel) => {
-    const path = navigation.find(item => item.id === view)!.path;
-    window.history.replaceState(null, "", `#/${path}${detail ? `/${detail}` : ""}`);
+    const admin = view === "Olympus" || (accountLogin && isAdminView({
+      view, tool: detail === "webhooks" ? detail : undefined,
+    }));
+    const path = view === "Olympus" ? "" : admin && detail === "webhooks" ? "#/webhooks" :
+      `#/${navigation.find(item => item.id === view)!.path}${detail ? `/${detail}` : ""}`;
+    const base = admin ? "/olympus" : "/";
+    if (window.location.pathname === base) window.history.replaceState(null, "", base + path);
+    else window.history.pushState(null, "", base + path);
     setRoute(readRoute());
     setSearchOpen(false);
   };
   if (!authChecked) return <main className="boot-screen"><img src="/images/arty_final.png" alt="Artemis"/><p>Conectando tus herramientas…</p></main>;
-  if (authRequired && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
-  const selected = navigation.find(item => item.id === route.view)!;
+  if (authUnavailable) return <main className="boot-screen"><p>No se pudo comprobar el acceso a Artemis.</p><button onClick={() => window.location.reload()}>Reintentar</button></main>;
+  if (accountLogin && !identity) return <AccountSignIn onAuthenticated={setIdentity}/>;
+  if (authRequired && !accountLogin && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
+  const inOlympus = route.view === "Olympus" || (accountLogin && isAdminView(route));
+  if (inOlympus && identity?.role !== "admin") {
+    return <main className="boot-screen"><p>Olympus requiere una sesión de administrador.</p>
+      <a href="/">Volver a Artemis</a></main>;
+  }
+  const menu = inOlympus ? adminNavigation : accountLogin ? userNavigation : navigation;
+  const selected = menu.find(item => item.id === route.view)!;
   const pages: Record<View, ReactNode> = {
-    Overview: <Overview navigate={navigate} light={preferences.theme === "light"}/>, Agents: <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>, Skills: <Skills apiFetch={apiFetch}/>,
-    Tools: <Tools apiFetch={apiFetch} activeTool={route.tool ?? "notifications"} onSelectTool={tool => navigate("Tools", tool)}/>,
+    Olympus: <Olympus/>,
+    Overview: accountLogin ? <><PageHeader eyebrow="MI ESPACIO" title="Inicio"/>
+      <div className="settings-grid">{userNavigation.filter(item => item.id !== "Overview").map(item =>
+        <button className="panel" key={item.id} onClick={() => navigate(item.id)}><Icon name={item.icon}/>{item.label}</button>,
+      )}</div></> : <Overview navigate={navigate}/>, Agents: <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>, Skills: <Skills apiFetch={apiFetch}/>,
+    Tools: inOlympus ? <Webhooks apiFetch={apiFetch} /> :
+      <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}
+        activeTool={route.tool ?? (accountLogin ? "reminders" : "notifications")}
+        onSelectTool={tool => navigate("Tools", tool)}/>,
     Brain: <Brain/>,
-    Curiosity: <Curiosity/>,
+    ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <Settings preferences={preferences} onChange={setPreferences}/>,
   };
-  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Artemis platform - Admin Console</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">{navigation.map(item => <button key={item.id} onClick={() => navigate(item.id)} className={route.view === item.id ? "active" : ""} aria-current={route.view === item.id ? "page" : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span>{route.view === item.id && <i className="nav-beam"/>}</button>)}</nav><div className="sidebar-note"><span>✦</span><p>«Cualquier forma, sensación, percepción, formación mental o conciencia —pasada, futura o presente, interna o externa, burda o sutil— debe ser vista como realmente es con sabiduría correcta: "Esto no es mío, esto no soy yo, esto no es mi ser"»</p><div className="signal-line"/></div><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className="app-main"><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>Mi espacio</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions"><button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={route.view}>{pages[route.view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate}/>}</main>;
+  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>{inOlympus ? "Olympus" : "Mi espacio"}</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">{menu.map(item => <button key={item.id} onClick={() => navigate(item.id, item.path === "webhooks" ? "webhooks" : undefined)} className={route.view === item.id ? "active" : ""} aria-current={route.view === item.id ? "page" : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}><Icon name={item.icon}/><span>{item.label}</span>{route.view === item.id && <i className="nav-beam"/>}</button>)}{identity?.role === "admin" && <button onClick={() => navigate(inOlympus ? "Overview" : "Olympus")} aria-label={inOlympus ? "Mi espacio" : "Olympus"}><Icon name={inOlympus ? "home" : "settings"}/><span>{inOlympus ? "Mi espacio" : "Olympus"}</span></button>}</nav><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className="app-main"><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>{inOlympus ? "Olympus" : "Mi espacio"}</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions">{identity && <><span>{identity.username} · Administrador</span><button onClick={() => void logout()}>Cerrar sesión</button>{logoutError && <span role="alert">No se pudo cerrar la sesión.</span>}</>}<button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={route.view}>{pages[route.view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate} menu={menu} legacy={!accountLogin}/>}</main>;
 }
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<App/>);

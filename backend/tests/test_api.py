@@ -120,3 +120,43 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         )
         assert invalid.status_code == 422
         assert telegram.welcome == "Bienvenido"
+
+
+def test_required_auth_fails_closed_without_an_authentication_method(monkeypatch) -> None:
+    import pytest
+
+    monkeypatch.setenv("ARTEMIS_REQUIRE_AUTH", "true")
+    monkeypatch.delenv("ARTEMIS_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("ARTEMIS_AUTH_ORIGIN", raising=False)
+    with (
+        pytest.raises(RuntimeError, match="Configura autenticación"),
+        TestClient(create_app()),
+    ):
+        pytest.fail("The API started without credentials")
+
+
+def test_production_protects_telemetry_and_bounds_route_labels(monkeypatch) -> None:
+    monkeypatch.setenv("ARTEMIS_REQUIRE_AUTH", "true")
+    monkeypatch.setenv("ARTEMIS_ADMIN_TOKEN", "test-token-only")
+    secret_path_segment = "request-label-fixture"
+    headers = {"Authorization": "Bearer test-token-only"}
+    with TestClient(create_app()) as client:
+        denied = client.get("/metrics/")
+        nested = client.get("/metrics/nested")
+        invalid = client.get(
+            "/api/v1/channels/whatsapp", headers={"Authorization": b"Bearer \xff"},
+        )
+        rejected = client.get(f"/api/v1/approvals/{secret_path_segment}", headers=headers)
+        scrape = client.get("/metrics/", headers=headers)
+        health = client.get("/api/v1/health", headers={"X-Request-ID": "x" * 65})
+        docs = client.get("/docs")
+        schema = client.get("/api/v1/openapi.json")
+
+    assert denied.status_code == nested.status_code == invalid.status_code == 401
+    assert denied.headers["cache-control"] == rejected.headers["cache-control"] == "no-store"
+    assert rejected.status_code == 422
+    assert scrape.status_code == 200
+    assert 'path="/api/v1/approvals/{approval_id}"' in scrape.text
+    assert secret_path_segment not in scrape.text
+    assert health.status_code == 200 and len(health.headers["x-request-id"]) == 36
+    assert docs.status_code == 404 and schema.status_code == 401
