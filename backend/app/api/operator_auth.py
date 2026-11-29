@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app.infrastructure.operator_auth import SESSION_SECONDS, OperatorAuth
+from app.infrastructure.operator_auth import DIRECTORY_SCHEMA, SESSION_SECONDS, OperatorAuth
 
 COOKIE = "__Host-artemis_session"
 STATUS = "/api/v1/auth/status"
@@ -39,6 +39,7 @@ async def operator_auth_lifespan(app: FastAPI) -> AsyncIterator[None]:
             "WHERE username = 'ronnie' AND role = 'admin')"
         ):
             raise RuntimeError("Prepara primero la cuenta ronnie.")
+        await store.pool.execute(DIRECTORY_SCHEMA)
         app.state.operator_origin = origin
         app.state.operator_auth = store
         yield

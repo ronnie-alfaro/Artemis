@@ -8,8 +8,11 @@ import json
 import os
 from typing import Any, Protocol
 
+from cryptography.exceptions import InvalidTag
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
 class ConfigurationEncryptionError(RuntimeError):
@@ -38,6 +41,33 @@ class FernetConfigurationCipher:
             raise ConfigurationEncryptionError() from None
 
 
+class LocalConfigurationCipher:
+    """Authenticate the integration purpose and retain read access to Fernet records."""
+
+    prefix = b"artemis-local-v1:"
+
+    def __init__(self, key: str) -> None:
+        self._legacy = FernetConfigurationCipher(key)
+        # Derive a separate key so Fernet and AES-GCM never share raw key material.
+        derived = HKDF(
+            algorithm=SHA256(), length=32, salt=None, info=b"artemis-config/aes-gcm/v1",
+        ).derive(base64.urlsafe_b64decode(key))
+        self._cipher = AESGCM(derived)
+
+    async def encrypt(self, plaintext: bytes, purpose: str) -> bytes:
+        nonce = os.urandom(12)
+        return self.prefix + nonce + self._cipher.encrypt(nonce, plaintext, purpose.encode())
+
+    async def decrypt(self, ciphertext: bytes, purpose: str) -> bytes:
+        if not ciphertext.startswith(self.prefix):
+            return await self._legacy.decrypt(ciphertext, purpose)
+        data = ciphertext[len(self.prefix):]
+        try:
+            return self._cipher.decrypt(data[:12], data[12:], purpose.encode())
+        except (InvalidTag, ValueError):
+            raise ConfigurationEncryptionError() from None
+
+
 class KmsConfigurationCipher:
     """One fresh AES-256 data key per write; only wrapped keys reach PostgreSQL."""
 
@@ -45,7 +75,7 @@ class KmsConfigurationCipher:
 
     def __init__(self, client: Any, key_id: str, legacy_key: str | None = None) -> None:
         self._client, self._key_id = client, key_id
-        self._legacy = FernetConfigurationCipher(legacy_key) if legacy_key else None
+        self._legacy = LocalConfigurationCipher(legacy_key) if legacy_key else None
 
     @staticmethod
     def _context(purpose: str) -> dict[str, str]:
@@ -93,7 +123,7 @@ class KmsConfigurationCipher:
 
 
 def configuration_cipher(value: str | ConfigurationCipher) -> ConfigurationCipher:
-    return FernetConfigurationCipher(value) if isinstance(value, str) else value
+    return LocalConfigurationCipher(value) if isinstance(value, str) else value
 
 
 def configured_cipher() -> ConfigurationCipher | None:
@@ -117,4 +147,4 @@ def configured_cipher() -> ConfigurationCipher | None:
             ),
         )
         return KmsConfigurationCipher(client, key_id, legacy_key)
-    return FernetConfigurationCipher(legacy_key) if legacy_key else None
+    return LocalConfigurationCipher(legacy_key) if legacy_key else None

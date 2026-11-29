@@ -222,3 +222,41 @@ it("identifica al administrador con una sesión de cuenta y permite cerrarla", a
   fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
   expect(await screen.findByRole("heading", { name: "Inicia sesión" })).toBeTruthy();
 });
+
+it("separa la navegación personal y el directorio de Olympus", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  let pending = false;
+  fetchMock.mockImplementation((input, init) => {
+    if (String(input) === "/api/v1/auth/status") {
+      return Promise.resolve(response({
+        authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+      }));
+    }
+    if (String(input) === "/api/v1/olympus/users") {
+      if (init?.method === "POST") {
+        pending = JSON.parse(String(init.body)).username === "cuenta_prueba";
+        return Promise.resolve(response({ status: "pending" }, 201));
+      }
+      return Promise.resolve(response({ users: [
+        { id: "admin", username: "ronnie", role: "admin", status: "active" },
+        ...(pending ? [{ id: "candidate", username: "cuenta_prueba", role: "user", status: "pending" }] : []),
+      ], events: [] }));
+    }
+    return originalFetch(input, init);
+  });
+
+  render(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+  expect(within(nav).queryByRole("button", { name: "Cerebro" })).toBeNull();
+  expect(within(nav).getByRole("button", { name: "Conexiones" })).toBeTruthy();
+  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  await screen.findByRole("heading", { name: "Usuarios" });
+  await screen.findByRole("button", { name: "Revocar otras sesiones" });
+  expect(window.location.pathname).toBe("/olympus");
+  expect(within(nav).getByRole("button", { name: "Cerebro" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Nombre de usuario"), { target: { value: "cuenta_prueba" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preparar cuenta" }));
+  expect(await screen.findByRole("button", { name: "Suspender cuenta_prueba" })).toBeTruthy();
+  fireEvent.click(within(nav).getByRole("button", { name: "Mi espacio" }));
+  expect(await screen.findByRole("heading", { name: "Inicio" })).toBeTruthy();
+});

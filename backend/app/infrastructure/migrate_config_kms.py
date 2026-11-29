@@ -8,7 +8,11 @@ import os
 
 import asyncpg
 
-from app.infrastructure.config_cipher import KmsConfigurationCipher, configured_cipher
+from app.infrastructure.config_cipher import (
+    KmsConfigurationCipher,
+    LocalConfigurationCipher,
+    configured_cipher,
+)
 
 # SQL identifiers are fixed. Never accept arbitrary tables/columns from the command line.
 TABLES = (
@@ -33,10 +37,11 @@ TABLES = (
 )
 
 
-async def migrate(apply: bool) -> None:
+async def migrate(apply: bool, *, local: bool = False) -> None:
     cipher = configured_cipher()
-    if not isinstance(cipher, KmsConfigurationCipher):
-        raise RuntimeError("Configura ARTEMIS_KMS_KEY_ID y AWS_REGION antes de migrar.")
+    expected = LocalConfigurationCipher if local else KmsConfigurationCipher
+    if not isinstance(cipher, expected):
+        raise RuntimeError("El servidor debe usar el tipo de cifrado elegido antes de migrar.")
     database_url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
     connection = await asyncpg.connect(database_url)
     count = 0
@@ -83,16 +88,17 @@ async def migrate(apply: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Migrar configuraciones Fernet a AWS KMS")
+    parser = argparse.ArgumentParser(description="Migrar configuraciones al cifrado activo")
     parser.add_argument(
         "--apply", action="store_true", help="Aplicar; por defecto solo cuenta registros"
     )
+    parser.add_argument("--local", action="store_true", help="Migrar a AES-GCM local")
     args = parser.parse_args()
     try:
-        asyncio.run(migrate(args.apply))
+        asyncio.run(migrate(args.apply, local=args.local))
     except Exception:
         raise SystemExit(
-            "La migración no se completó. Revisa PostgreSQL, KMS y la clave Fernet anterior. "
+            "La migración no se completó. Revisa PostgreSQL y la configuración de cifrado. "
             "La transacción no se confirmó."
         ) from None
 

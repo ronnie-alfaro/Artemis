@@ -34,6 +34,7 @@ from app.api.curiosity import router as curiosity_router
 from app.api.memory import install_memory_routes
 from app.api.minions import install_minion_routes
 from app.api.notifications import install_notification_routes
+from app.api.olympus import install_olympus
 from app.api.operator_auth import (
     LOGIN,
     LOGOUT,
@@ -585,6 +586,7 @@ def create_app() -> FastAPI:
         lifespan=combined_lifespan,
     )
     install_operator_auth(app)
+    install_olympus(app)
     app.include_router(curiosity_router)
     app.include_router(conversation_bridge_router)
     app.include_router(context_builder_router)
@@ -653,6 +655,13 @@ def create_app() -> FastAPI:
         if request.url.path.startswith("/api/v1/channels/"):
             return JSONResponse(
                 status_code=422, content={"detail": "Configuración del canal inválida."},
+            )
+        if request.url.path in {
+            "/api/v1/skills/seerr/configuration", "/api/v1/skills/karakeep/configuration",
+            "/api/v1/skills/usenet/configuration",
+        }:
+            return JSONResponse(
+                status_code=422, content={"detail": "Configuración de la conexión inválida."},
             )
         if request.url.path.startswith("/api/v1/curiosity/"):
             return JSONResponse(

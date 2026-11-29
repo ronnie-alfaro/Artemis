@@ -33,6 +33,24 @@ CREATE TABLE IF NOT EXISTS artemis_user_sessions (
 """
 
 
+DIRECTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS artemis_pending_users (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    username text NOT NULL UNIQUE CHECK (username ~ '^[a-z][a-z0-9_-]{2,31}$'),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'suspended')),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS artemis_user_admin_audit (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    actor text NOT NULL,
+    subject text NOT NULL,
+    action text NOT NULL,
+    occurred_at timestamptz NOT NULL DEFAULT now()
+);
+"""
+
+
+
 def password_hash(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(
         password.encode(), salt=salt, n=2**17, r=8, p=1,

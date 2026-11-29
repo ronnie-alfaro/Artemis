@@ -8,6 +8,7 @@ type ToolId = "notifications" | "webhooks" | "reminders";
 type Props = {
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
   activeTool?: ToolId;
+  allowWebhooks?: boolean;
   onSelectTool?: (tool: ToolId) => void;
 };
 type Settings = { enabled: boolean; channel: "whatsapp"; recipient_id: string | null };
@@ -25,7 +26,7 @@ const statuses: Record<string, string> = {
   not_requested: "Guardado sin envío",
 };
 
-export function Tools({ apiFetch, activeTool, onSelectTool }: Props) {
+export function Tools({ apiFetch, activeTool, onSelectTool, allowWebhooks = true }: Props) {
   const [localTool, setLocalTool] = useState<ToolId>("notifications");
   const selectedTool = activeTool ?? localTool;
   const selectTool = (tool: ToolId) => { setLocalTool(tool); onSelectTool?.(tool); };
@@ -33,12 +34,12 @@ export function Tools({ apiFetch, activeTool, onSelectTool }: Props) {
     <PageHeader eyebrow="PIEZAS QUE TRABAJAN JUNTAS" title="Herramientas" description="Recibe eventos, envía avisos y deja que el tiempo haga su parte."/>
     <section className="panel tools-inventory" aria-label="Herramientas disponibles">
       <button aria-label="Notificaciones" className={selectedTool === "notifications" ? "tool-selected" : ""} aria-pressed={selectedTool === "notifications"} onClick={() => selectTool("notifications")}><span className="tool-card-icon mint"><Icon name="bell"/></span><span className="tool-card-kind">SALIDA</span><strong>Notificaciones</strong><small>Envía avisos desde habilidades, webhooks o directamente</small></button>
-      <button aria-label="Webhooks" className={selectedTool === "webhooks" ? "tool-selected" : ""} aria-pressed={selectedTool === "webhooks"} onClick={() => selectTool("webhooks")}><span className="tool-card-icon violet"><Icon name="webhook"/></span><span className="tool-card-kind">ENTRADA</span><strong>Webhooks</strong><small>Recibe eventos y reutiliza Notificaciones para enviar avisos</small></button>
+      {allowWebhooks && <button aria-label="Webhooks" className={selectedTool === "webhooks" ? "tool-selected" : ""} aria-pressed={selectedTool === "webhooks"} onClick={() => selectTool("webhooks")}><span className="tool-card-icon violet"><Icon name="webhook"/></span><span className="tool-card-kind">ENTRADA</span><strong>Webhooks</strong><small>Recibe eventos y reutiliza Notificaciones para enviar avisos</small></button>}
       <button aria-label="Recordatorios" className={selectedTool === "reminders" ? "tool-selected" : ""} aria-pressed={selectedTool === "reminders"} onClick={() => selectTool("reminders")}><span className="tool-card-icon amber"><Icon name="clock"/></span><span className="tool-card-kind">AUTOMATIZACIÓN</span><strong>Recordatorios</strong><small>Un mensaje y un disparador por tiempo o resultado de una herramienta</small></button>
     </section>
     <div hidden={selectedTool !== "notifications"}><NotificationsTool apiFetch={apiFetch} /></div>
     {selectedTool === "reminders" && <Reminders apiFetch={apiFetch} />}
-    {selectedTool === "webhooks" && <Webhooks apiFetch={apiFetch} embedded onOpenNotifications={() => selectTool("notifications")} />}
+    {allowWebhooks && selectedTool === "webhooks" && <Webhooks apiFetch={apiFetch} embedded onOpenNotifications={() => selectTool("notifications")} />}
   </>;
 }
 
