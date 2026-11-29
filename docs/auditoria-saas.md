@@ -14,7 +14,7 @@ Artemis puede seguir operando como instalación administrada por Ronnie. La aper
 
 ## Dependencias revisadas
 
-Se actualizaron `certifi` y `pytest` tras detectar versiones vulnerables. El escaneo de Python conserva excepciones explícitas para cuatro avisos de ChromaDB sin corrección reportada por el catálogo de avisos al revisar el proyecto. Se refieren al servidor independiente y sus controles de acceso. Artemis usa `PersistentClient` en proceso. Mantener ChromaDB sin un servidor HTTP y revisar esas excepciones regularmente es parte del criterio de operación.
+Se actualizaron `certifi` y `pytest` tras detectar versiones vulnerables. Las imágenes instalan parches de su distribución y la web usa Nginx de Alpine, sin módulos opcionales. El escaneo de Python conserva excepciones explícitas para cuatro avisos de ChromaDB sin corrección reportada por el catálogo de avisos al revisar el proyecto. Se refieren al servidor independiente y sus controles de acceso. Artemis usa `PersistentClient` en proceso. Mantener ChromaDB sin un servidor HTTP y revisar esas excepciones regularmente es parte del criterio de operación.
 
 ## Requisitos antes de habilitar clientes
 

@@ -11,6 +11,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 ENV ARTEMIS_EMBEDDING_MODEL_PATH=/opt/models/all-MiniLM-L6-v2
 ENV ARTEMIS_EMBEDDINGS_OFFLINE=true
 ENV HF_HUB_OFFLINE=1
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 artemis
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
