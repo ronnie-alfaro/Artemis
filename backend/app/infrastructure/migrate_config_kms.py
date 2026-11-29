@@ -8,6 +8,7 @@ import os
 
 import asyncpg
 
+from app.infrastructure.channel_config import account_channel_purpose
 from app.infrastructure.config_cipher import (
     KmsConfigurationCipher,
     LocalConfigurationCipher,
@@ -85,6 +86,27 @@ async def migrate(apply: bool, *, local: bool = False, openbao: bool = False) ->
                             "WHERE provider=$2",
                             encrypted,
                             row["provider"],
+                        )
+            if await connection.fetchval("SELECT to_regclass($1)", "artemis_account_channels"):
+                rows = await connection.fetch(
+                    "SELECT owner_id, provider, encrypted_settings "
+                    "FROM artemis_account_channels FOR UPDATE"
+                )
+                for row in rows:
+                    value = bytes(row["encrypted_settings"])
+                    if value.startswith(cipher.prefix):
+                        continue
+                    count += 1
+                    if apply:
+                        purpose = account_channel_purpose(row["owner_id"], row["provider"])
+                        encrypted = await cipher.encrypt(
+                            await cipher.decrypt(value, purpose), purpose,
+                        )
+                        await cipher.decrypt(encrypted, purpose)
+                        await connection.execute(
+                            "UPDATE artemis_account_channels SET encrypted_settings=$1 "
+                            "WHERE owner_id=$2 AND provider=$3",
+                            encrypted, row["owner_id"], row["provider"],
                         )
         print(f"Configuraciones {'migradas' if apply else 'pendientes'}: {count}")
     finally:
