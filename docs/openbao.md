@@ -12,7 +12,7 @@ docker compose up -d --no-deps openbao
 python3 scripts/openbao_setup.py bootstrap
 ```
 
-El asistente inicializa OpenBao, comprueba Transit con un AppRole limitado a cifrar y descifrar las configuraciones de Artemis y revoca el token inicial de administración. La clave de apertura está en `/var/lib/artemis-openbao/recovery/unseal-key`. Haz una copia protegida fuera del servidor y separada del respaldo del volumen de OpenBao. Por defecto esta instalación de un nodo usa una sola clave de apertura. El modo de producción se basa en un sello Shamir; después de reiniciar OpenBao, ábrelo desde el host:
+El asistente inicializa OpenBao, comprueba Transit con un AppRole limitado a cifrar y descifrar las configuraciones de Artemis y revoca el token inicial de administración. La clave de apertura está en `/var/lib/artemis-openbao/recovery/unseal-key`. Haz una copia protegida fuera del servidor y separada del respaldo del volumen de OpenBao. Por defecto esta instalación de un nodo usa una sola clave de apertura. El modo de producción se basa en un sello Shamir; después de reiniciar OpenBao, ábrelo desde el host. El comando también aparece en los logs de cada arranque (`docker compose logs openbao`).
 
 ```bash
 python3 scripts/openbao_setup.py unseal

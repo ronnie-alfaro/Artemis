@@ -88,8 +88,11 @@ services:
       retries: 3
   openbao:
     image: openbao/openbao:2.7.0@sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315
-    entrypoint: [bao]
-    command: ["server", "-config=/openbao/config/server.hcl"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        printf '%s\n' 'OpenBao arranca sellado. Desde la raíz de Artemis, ejecuta: sudo python3 scripts/openbao_setup.py unseal'
+        exec bao server -config=/openbao/config/server.hcl
     environment:
       BAO_ADDR: https://openbao:8200
       BAO_CACERT: /openbao/tls/server.crt
