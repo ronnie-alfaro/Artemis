@@ -4,7 +4,7 @@ import { apiFetch } from "./api";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
 import { PersonaEditor } from "./Persona";
-import { PageHeader, StatusTag } from "./ui";
+import { Icon, PageHeader, StatusTag } from "./ui";
 import "./managed-agents.css";
 
 type Agent = { id: string; name: string };
@@ -67,13 +67,25 @@ function ChannelWizard({ agent, close, onCreated }: {
 
   return <section className="panel managed-channel-wizard" aria-label="Agregar canal">
     <header><h3>Agregar canal a {agent.name}</h3><button onClick={close} disabled={busy}>Cerrar</button></header>
+    <ol className="channel-wizard-steps" aria-label="Pasos para agregar un canal">
+      <li aria-current={!provider ? "step" : undefined} className={provider ? "step-complete" : undefined}>
+        <span aria-hidden="true">{provider ? <Icon name="check" size={14}/> : "1"}</span> Canal
+      </li>
+      <li aria-current={provider ? "step" : undefined}><span aria-hidden="true">2</span> Credenciales</li>
+    </ol>
     {!provider ? <>
-      <p>Paso 1 de 2 · Elige el canal</p>
-      <div className="agent-switch">
-        {providers.map(item => <button key={item} onClick={() => setProvider(item)}>{channelLabels[item]}</button>)}
+      <h4>Elige el canal</h4>
+      <div className="channel-wizard-options">
+        {providers.map(item => <button key={item} onClick={() => setProvider(item)}>
+          <img src={`/channels/${item}.svg`} alt="" width={32} height={32}/>
+          <strong>{channelLabels[item]}</strong><Icon name="arrow" size={16}/>
+        </button>)}
       </div>
     </> : <form onSubmit={event => { event.preventDefault(); void connect(); }}>
-      <p>Paso 2 de 2 · Credenciales de {channelLabels[provider]}</p>
+      <h4 className="channel-wizard-provider">
+        <img src={`/channels/${provider}.svg`} alt="" width={24} height={24}/>
+        {channelLabels[provider]}
+      </h4>
       <label>{provider === "whatsapp" ? "API key del agente de WhatsApp" : "Token del bot de Telegram"}
         <input type="password" autoComplete="new-password" required value={token} disabled={busy}
           onChange={event => setToken(event.target.value)}/>
@@ -83,7 +95,7 @@ function ChannelWizard({ agent, close, onCreated }: {
           onChange={event => setUsers(event.target.value)}/>
       </label>}
       {error && <p role="alert">{error}</p>}
-      <div className="agent-switch">
+      <div className="channel-wizard-actions">
         <button type="button" disabled={busy} onClick={() => {
           setProvider(undefined); setToken(""); setUsers(""); setError("");
         }}>Atrás</button>
