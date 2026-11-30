@@ -14,6 +14,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, "", "/");
   saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; personaName = "Artemis"; confirmMemoryChanges = true; requireAuth = false;
+  const portraits = new Set<string>();
   fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/v1/auth/status") return Promise.resolve(response({ authentication_required: requireAuth }));
@@ -21,6 +22,12 @@ beforeEach(() => {
     if (requireAuth && !new Headers(init?.headers).get("Authorization")?.includes("correct-token")) return Promise.resolve(response({}, 401));
     if (path === "/api/v1/channels/telegram") return Promise.resolve(response({ configured: false, running: false, agent_name: null, last_error: null }));
     if (path === "/api/v1/channels/whatsapp") return Promise.resolve(response({ configured: true, running: true, agent_name: "primary", last_error: null }));
+    if (path.endsWith("/portrait")) {
+      if (init?.method === "PUT") portraits.add(path);
+      return Promise.resolve(portraits.has(path)
+        ? new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/webp" } })
+        : response({}, 404));
+    }
     if (path === "/api/v1/persona/telegram") {
       return Promise.resolve(response({ agent_name: "telegram-bot", display_name: null, persona: "Sé breve." }));
     }
@@ -177,6 +184,22 @@ describe("Artemis en español", () => {
     expect(screen.getByText("Sin retrato")).toBeTruthy();
     expect(screen.getByLabelText("Descripción del personaje")).toHaveProperty("value", "Sé breve.");
     expect(screen.queryByText(/Usa «utiliza HABILIDAD»/)).toBeNull();
+  });
+
+  it("uploads a portrait for the selected agent and loads it again", async () => {
+    render(<App/>);
+    fireEvent.click(await screen.findByRole("button", { name: "PERSONA" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cambiar imagen" })).toHaveProperty("disabled", false));
+    const file = new File(["portrait"], "artemis.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Archivo de retrato"), { target: { files: [file] } });
+    await screen.findByText("Retrato actualizado.");
+    expect(screen.getByRole("img", { name: "Retrato de Artemis" }).getAttribute("src")).toMatch(/^data:image\/webp/);
+    expect(fetchMock.mock.calls.some(([path, init]) =>
+      path === "/api/v1/persona/whatsapp/primary/portrait" && init?.body === file)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
+    expect(await screen.findByText("Sin retrato")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "WhatsApp" }));
+    expect(await screen.findByRole("img", { name: "Retrato de Artemis" })).toBeTruthy();
   });
 
   it("opens reminders directly from the command palette", async () => {

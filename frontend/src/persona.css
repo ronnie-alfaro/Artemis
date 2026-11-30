@@ -48,6 +48,22 @@
   padding: 20px 0 16px;
 }
 
+.persona-portrait-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.persona-portrait-editor button {
+  width: 100%;
+  min-height: 42px;
+  font-size: .875rem;
+}
+
+.persona-portrait-editor .persona-portrait-status {
+  margin: 0;
+}
+
 .persona-portrait {
   display: grid;
   place-items: center;
@@ -167,8 +183,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .persona-portrait {
-    width: 124px;
+  .persona-portrait-editor {
+    width: min(100%, 150px);
     justify-self: center;
   }
 }

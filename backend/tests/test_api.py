@@ -1,6 +1,8 @@
+from io import BytesIO
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.api.main import create_app
 from app.domain.whatsapp import PersonaProfile, WhatsAppChannelStatus
@@ -89,6 +91,7 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
             self.personality = "Cercano y breve"
             self.display_name = None
             self.confirm_memory_changes = True
+            self.picture = None
             self.welcome = "Hola"
 
         def status(self):
@@ -99,6 +102,13 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
                 self.personality, display_name=self.display_name,
                 confirm_memory_changes=self.confirm_memory_changes,
             )
+
+        async def portrait(self):
+            return self.picture
+
+        async def set_portrait(self, value):
+            self.picture = value
+            return True
 
         async def greeting(self):
             return self.welcome
@@ -138,7 +148,23 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         )
         assert invalid.status_code == 422
         assert telegram.welcome == "Bienvenido"
+        portrait_path = "/api/v1/persona/telegram/primary/portrait"
+        assert client.get(portrait_path).status_code == 404
+        assert client.put(portrait_path, content=b"<svg/>").status_code == 422
+        assert client.put(portrait_path, content=b"x" * (5 * 1024 * 1024 + 1)).status_code == 413
+        image = BytesIO()
+        Image.new("RGBA", (900, 300), (0, 0, 0, 0)).save(image, format="PNG")
+        uploaded = client.put(portrait_path, content=image.getvalue())
+        assert uploaded.status_code == 200
+        assert uploaded.headers["content-type"] == "image/webp"
+        assert client.get(portrait_path).content == uploaded.content
+        assert client.get("/api/v1/persona/whatsapp/primary/portrait").status_code == 404
+        with Image.open(BytesIO(uploaded.content)) as saved:
+            assert saved.size == (768, 256)
+            assert saved.getpixel((0, 0))[3] == 0
         app.state.persona_owner = uuid4()
+        assert client.get(portrait_path).status_code == 403
+        assert client.put(portrait_path, content=image.getvalue()).status_code == 403
         assert client.get("/api/v1/persona/telegram").status_code == 403
         assert client.put(
             "/api/v1/persona/telegram/primary", json={"persona": "Cambio"},

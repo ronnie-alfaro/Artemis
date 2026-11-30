@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import secrets
@@ -68,6 +69,7 @@ from app.application.orchestrator import (
     Orchestrator,
     PlanningError,
 )
+from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
 from app.application.registry import AgentRegistry
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
@@ -1070,6 +1072,33 @@ def create_app() -> FastAPI:
             raise HTTPException(422, "La PERSONA no puede estar vacía.")
         await runtime.set_persona(persona, payload.display_name, payload.confirm_memory_changes)
         return await persona_response(agent_name, runtime)
+
+    @app.get("/api/v1/persona/{provider}/{agent_name}/portrait")
+    async def get_agent_portrait(provider: Provider, agent_name: str, request: Request) -> Response:
+        require_persona_owner(request)
+        portrait = await persona_runtime(provider, agent_name).portrait()
+        if portrait is None:
+            raise HTTPException(404, "El agente no tiene un retrato personalizado.")
+        return Response(portrait, media_type="image/webp")
+
+    @app.put("/api/v1/persona/{provider}/{agent_name}/portrait")
+    async def upload_agent_portrait(
+        provider: Provider, agent_name: str, request: Request,
+    ) -> Response:
+        require_persona_owner(request)
+        runtime = persona_runtime(provider, agent_name)
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "La imagen debe pesar como máximo 5 MB.")
+            data.extend(chunk)
+        try:
+            portrait = await asyncio.to_thread(normalize_portrait, bytes(data))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        if not await runtime.set_portrait(portrait):
+            raise HTTPException(409, "No se pudo actualizar el retrato de este agente.")
+        return Response(portrait, media_type="image/webp")
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:

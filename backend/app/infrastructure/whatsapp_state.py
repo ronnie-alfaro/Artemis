@@ -6,7 +6,12 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from app.domain.models import ReactionOption
-from app.domain.whatsapp import DEFAULT_WHATSAPP_GREETING, PersonaProfile, WhatsAppInbound
+from app.domain.whatsapp import (
+    DEFAULT_PERSONA,
+    DEFAULT_WHATSAPP_GREETING,
+    PersonaProfile,
+    WhatsAppInbound,
+)
 from app.infrastructure.persona_migration import PERSONA_SCHEMA
 
 
@@ -220,6 +225,24 @@ class PostgresWhatsAppStateStore:
             "WHERE whatsapp_agent_personas.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id",
             agent_name, persona, self._owner_id, display_name, confirm_memory_changes,
         )
+
+    async def portrait_for(self, agent_name: str) -> bytes | None:
+        value = await self._connection_pool.fetchval(
+            "SELECT portrait FROM whatsapp_agent_personas "
+            "WHERE agent_name=$1 AND owner_id IS NOT DISTINCT FROM $2",
+            agent_name, self._owner_id,
+        )
+        return bytes(value) if value is not None else None
+
+    async def set_portrait(self, agent_name: str, portrait: bytes) -> bool:
+        return bool(await self._connection_pool.fetchval(
+            "INSERT INTO whatsapp_agent_personas(agent_name, owner_id, persona, portrait) "
+            "VALUES($1,$2,$3,$4) ON CONFLICT(agent_name) DO UPDATE "
+            "SET portrait=EXCLUDED.portrait, updated_at=now() "
+            "WHERE whatsapp_agent_personas.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id "
+            "RETURNING TRUE",
+            agent_name, self._owner_id, DEFAULT_PERSONA, portrait,
+        ))
 
     async def greeting_for(self, agent_name: str) -> str:
         greeting = await self._connection_pool.fetchval(

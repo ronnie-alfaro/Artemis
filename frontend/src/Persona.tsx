@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AgentChannel } from "./Agents";
 import { apiFetch } from "./api";
 import { Icon, PageHeader } from "./ui";
@@ -6,12 +6,95 @@ import "./persona.css";
 
 const DESCRIPTION_LIMIT = 8000;
 const NAME_LIMIT = 64;
+const MAX_PORTRAIT_BYTES = 5 * 1024 * 1024;
 type Profile = {
   agent_name: string;
   persona: string;
   display_name: string | null;
   confirm_memory_changes: boolean;
 };
+
+async function portraitSource(response: Response): Promise<string> {
+  const image = new Blob([await response.arrayBuffer()], { type: "image/webp" });
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(image);
+  });
+}
+
+function PersonaPortrait({ path, name }: { path: string; name: string }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [status, setStatus] = useState("");
+  const isArtemis = name.toLowerCase() === "artemis";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await apiFetch(path, { signal: controller.signal });
+        if (response.status === 404) return;
+        if (!response.ok) throw new Error("load");
+        const source = await portraitSource(response);
+        if (!controller.signal.aborted) setImage(source);
+      } catch {
+        if (!controller.signal.aborted) setStatus("No se pudo cargar el retrato.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [path]);
+
+  async function upload(file: File) {
+    if (file.size > MAX_PORTRAIT_BYTES) {
+      setStatus("La imagen debe pesar como máximo 5 MB.");
+      return;
+    }
+    setUploading(true);
+    setStatus("");
+    try {
+      const response = await apiFetch(path, { method: "PUT", body: file });
+      if (response.status === 422) {
+        const error = await response.json() as { detail: string };
+        setStatus(error.detail);
+        return;
+      }
+      if (!response.ok) throw new Error("upload");
+      setImage(await portraitSource(response));
+      setStatus("Retrato actualizado.");
+    } catch {
+      setStatus("No se pudo subir el retrato.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return <div className="persona-portrait-editor">
+    <figure className="persona-portrait">
+      {image ? <img src={image} alt={name ? `Retrato de ${name}` : "Retrato del personaje"}/>
+        : isArtemis ? <img src="/images/arty_full_nes.png" width={1024} height={1536}
+          alt="Retrato de Artemis en pixel art"/> : <div className="persona-portrait-empty">
+          <Icon name="agents" size={36}/>
+          <span>Sin retrato</span>
+        </div>}
+    </figure>
+    <input ref={fileInput} type="file" aria-label="Archivo de retrato" hidden
+      accept="image/png,image/jpeg,image/webp" onChange={event => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) void upload(file);
+      }}/>
+    <button type="button" disabled={loading || uploading} onClick={() => fileInput.current?.click()}>
+      {uploading ? "Subiendo…" : image || isArtemis ? "Cambiar imagen" : "Subir imagen"}
+    </button>
+    <p className="persona-portrait-status" role="status">{status}</p>
+  </div>;
+}
 
 function PersonaEditor({ channel, label }: { channel: AgentChannel; label: string }) {
   const [profile, setProfile] = useState<Profile>();
@@ -47,7 +130,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
   const valid = Boolean(description && (name || !profile?.display_name));
   const changed = name !== (profile?.display_name ?? "") || description !== profile?.persona
     || draft.confirmMemory !== (profile?.confirm_memory_changes ?? true);
-  const isArtemis = profile?.display_name?.toLowerCase() === "artemis";
+
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -86,13 +169,9 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
           }}/>
       </div>
       <div className="persona-layout">
-        <figure className="persona-portrait">
-          {isArtemis ? <img src="/images/arty_full_nes.png" width={1024} height={1536}
-            alt="Retrato de Artemis en pixel art"/> : <div className="persona-portrait-empty">
-            <Icon name="agents" size={36}/>
-            <span>Sin retrato</span>
-          </div>}
-        </figure>
+        <PersonaPortrait key={profile.agent_name}
+          path={`/api/v1/persona/${channel}/${encodeURIComponent(profile.agent_name)}/portrait`}
+          name={profile.display_name ?? ""}/>
         <div className="persona-description">
           <label htmlFor="persona-description">Descripción del personaje</label>
           <textarea id="persona-description" value={draft.description} required

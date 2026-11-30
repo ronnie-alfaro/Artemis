@@ -105,6 +105,12 @@ class WhatsAppAgentRuntime:
             self._agent_key, persona, display_name, confirm_memory_changes,
         )
 
+    async def portrait(self) -> bytes | None:
+        return await self._state.portrait_for(self._agent_key)
+
+    async def set_portrait(self, portrait: bytes) -> bool:
+        return await self._state.set_portrait(self._agent_key, portrait)
+
     async def greeting(self) -> str:
         greeting = await self._state.greeting_for(self._agent_key)
         if self._channel_name == "telegram" and greeting == "Hola, soy tu asistente de WhatsApp.":
