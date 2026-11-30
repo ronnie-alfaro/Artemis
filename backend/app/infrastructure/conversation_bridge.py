@@ -14,6 +14,7 @@ DEFAULT_PROVIDERS = ["codex", "agy"]
 
 class TurnPayload(TypedDict):
     text: str
+    received_at: NotRequired[str]
     image_context: str
     persona: str
     persona_core: NotRequired[str | None]

@@ -14,8 +14,10 @@ from app.application.iteration import is_iteration_command
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
 from app.domain.models import IncomingMessage, ReactionOption
+from app.domain.reminders import CANCEL_SCHEDULE, RELATIVE_NOTICE
 from app.domain.skills import (
     MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
     SkillPresentation,
@@ -23,6 +25,7 @@ from app.domain.skills import (
 )
 
 SKILL_CAPABILITIES = {
+    "reminders": REMINDERS_CAPABILITY,
     "memory": MEMORY_CAPABILITY,
     "curiosity": CURIOSITY_CAPABILITY,
     "github": "github.repositories",
@@ -103,6 +106,17 @@ class SkillSessionRouter:
                 "required_capabilities": [CURIOSITY_CAPABILITY],
             }), {CHAT_CONTEXT_KEY: "true"}
         available = self._available(message)
+        if message.channel.natural_conversation and "reminders" in available:
+            text = message.content.strip()
+            cancel = CANCEL_SCHEDULE.fullmatch(text)
+            if (RELATIVE_NOTICE.fullmatch(text) or (cancel and len(cancel[1]) == 36)
+                    or text.casefold().strip("¿?¡! ") in {
+                        "mis tareas programadas", "tareas programadas",
+                        "muéstrame mis tareas programadas", "muestrame mis tareas programadas",
+                    }):
+                return message.model_copy(update={
+                    "required_capabilities": [REMINDERS_CAPABILITY],
+                }), {}
         if is_iteration_command(message.content) or is_sync_command(message.content):
             if "codex" not in available:
                 return self._status(message, "Codex no está asignado a esta conversación.")

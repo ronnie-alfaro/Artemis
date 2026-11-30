@@ -23,6 +23,7 @@ from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
 from app.agents.karakeep import KarakeepAgent
 from app.agents.memory import MemoryAgent
+from app.agents.reminders import RemindersAgent
 from app.agents.seerr import SeerrAgent
 from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
@@ -73,6 +74,7 @@ from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrai
 from app.application.registry import AgentRegistry
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
+from app.application.reminder_chat import ReminderChat
 from app.application.skill_sessions import SkillSessionRouter
 from app.application.webhook_notifications import WebhookNotificationWorker
 from app.application.whatsapp import WhatsAppAgentRuntime
@@ -107,7 +109,12 @@ from app.domain.seerr import (
     SeerrConfigurationStatus,
     SeerrSettings,
 )
-from app.domain.skills import MEMORY_CAPABILITY, TERRAQUAKE_CAPABILITY, TMDB_CAPABILITY
+from app.domain.skills import (
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    TERRAQUAKE_CAPABILITY,
+    TMDB_CAPABILITY,
+)
 from app.domain.usenet import UsenetClient, UsenetClientError
 from app.domain.whatsapp import (
     AgentPersona,
@@ -212,11 +219,15 @@ def build_orchestrator(
         })
     status_agent = StatusAgent(
         {
+    reminders = ReminderService(tools)
+    reminders_agent = RemindersAgent(reminders)
+    agents.register(reminders_agent)
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
             )
             for capability in agent.definition.capabilities
+                reminders_agent,
         }
     )
     agents.register(status_agent)
@@ -239,7 +250,6 @@ def build_orchestrator(
             "reminders",
         },
     )
-    reminders = ReminderService(tools)
     tools.register(
         CreateReminderTool(reminders),
         authorized_agents={
@@ -529,6 +539,12 @@ def create_app() -> FastAPI:
             reminder_worker = ReminderWorker(reminder_service)
             await reminder_worker.start()
         codex_delivery = None
+            ReminderChat(
+                {"whatsapp": runtime, "telegram": telegram},
+                {"codex": orchestrator.codex_queue,  # type: ignore[attr-defined]
+                 "antigravity": orchestrator.antigravity_queue},  # type: ignore[attr-defined]
+                orchestrator.handle,
+            ).bind(reminder_service)
         if runtime and orchestrator.codex_queue.directory:  # type: ignore[attr-defined]
             codex_delivery = CodexDeliveryWorker(orchestrator.codex_queue, runtime)  # type: ignore[attr-defined]
             await codex_delivery.start()
@@ -791,6 +807,7 @@ def create_app() -> FastAPI:
             TERRAQUAKE_CAPABILITY: True,
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
+            REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             "seerr.media": app.state.seerr_configured,
             TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,

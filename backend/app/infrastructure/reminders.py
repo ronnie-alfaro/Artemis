@@ -7,7 +7,13 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
-from app.domain.reminders import Reminder, ReminderCreate, TimeTrigger
+from app.domain.reminders import (
+    ChatReminderCreate,
+    Reminder,
+    ReminderCreate,
+    ReminderScope,
+    TimeTrigger,
+)
 
 
 class PostgresReminderStore:
@@ -42,33 +48,45 @@ class PostgresReminderStore:
             );
             CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders(next_check_at)
                 WHERE status IN ('active', 'firing');
+            ALTER TABLE reminders ADD COLUMN IF NOT EXISTS scope JSONB;
+            ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action JSONB;
+            ALTER TABLE reminders ADD COLUMN IF NOT EXISTS action_result TEXT;
+            CREATE INDEX IF NOT EXISTS reminders_scope_idx ON reminders(scope);
+            CREATE INDEX IF NOT EXISTS reminders_executing_idx ON reminders(next_check_at)
+                WHERE status = 'executing';
         """)
 
     @staticmethod
     def _model(row: Mapping[str, object]) -> Reminder:
         data = dict(row)
-        if isinstance(data["trigger"], str):
-            data["trigger"] = json.loads(data["trigger"])
+        for field in ("trigger", "scope", "action"):
+            if isinstance(data.get(field), str):
+                data[field] = json.loads(data[field])
         return Reminder.model_validate(data)
 
     async def create(self, payload: ReminderCreate) -> Reminder:
         identifier = payload.request_id or uuid4()
         due = payload.trigger.at if isinstance(payload.trigger, TimeTrigger) else None
+        scope = payload.scope if isinstance(payload, ChatReminderCreate) else None
+        action = payload.action if isinstance(payload, ChatReminderCreate) else None
         row = await self.pool.fetchrow(
             """
-            INSERT INTO reminders(id, message, trigger, next_check_at)
-            VALUES ($1, $2, $3::jsonb, COALESCE($4, now()))
+            INSERT INTO reminders(id, message, trigger, next_check_at, scope, action)
+            VALUES ($1, $2, $3::jsonb, COALESCE($4, now()), $5::jsonb, $6::jsonb)
             ON CONFLICT (id) DO NOTHING RETURNING *
         """,
             identifier,
             payload.message,
             payload.trigger.model_dump_json(),
             due,
+            scope.model_dump_json() if scope else None,
+            action.model_dump_json() if action else None,
         )
         if row is None:
             existing = await self.get(identifier)
             if existing is None or (
                 existing.message != payload.message or existing.trigger != payload.trigger
+                or existing.scope != scope or existing.action != action
             ):
                 raise ValueError("Ese identificador pertenece a otro recordatorio.")
             return existing
@@ -85,14 +103,25 @@ class PostgresReminderStore:
         """)
         return [self._model(row) for row in rows]
 
-    async def set_state(self, identifier: UUID, status: str) -> Reminder | None:
+    async def list_for_chat(self, scope: ReminderScope) -> list[Reminder]:
+        rows = await self.pool.fetch("""
+            SELECT * FROM reminders WHERE scope=$1::jsonb AND status <> 'cancelled'
+            ORDER BY (status = 'completed'), created_at DESC LIMIT 100
+        """, scope.model_dump_json())
+        return [self._model(row) for row in rows]
+
+    async def set_state(
+        self, identifier: UUID, status: str, scope: ReminderScope | None = None,
+    ) -> Reminder | None:
         row = await self.pool.fetchrow(
             """
             UPDATE reminders SET status=$2, updated_at=now(), claim_id=NULL, lease_until=NULL
-            WHERE id=$1 AND status IN ('active', 'paused') RETURNING *
+            WHERE id=$1 AND status IN ('active', 'paused')
+                AND ($3::jsonb IS NULL OR scope=$3::jsonb) RETURNING *
         """,
             identifier,
             status,
+            scope.model_dump_json() if scope else None,
         )
         return self._model(row) if row else None
 
@@ -102,7 +131,7 @@ class PostgresReminderStore:
             """
             UPDATE reminders SET claim_id=$1, lease_until=now() + interval '3 minutes'
             WHERE id=(
-                SELECT id FROM reminders WHERE status IN ('active', 'firing')
+                SELECT id FROM reminders WHERE status IN ('active', 'firing', 'executing')
                     AND next_check_at <= now() AND (lease_until IS NULL OR lease_until <= now())
                 ORDER BY next_check_at, id FOR UPDATE SKIP LOCKED LIMIT 1
             ) RETURNING *
@@ -155,7 +184,24 @@ class PostgresReminderStore:
         )
         return value is not None
 
-    async def completed(self, identifier: UUID, claim: UUID, notification_id: UUID) -> None:
+    async def begin_action(self, identifier: UUID, claim: UUID) -> bool:
+        value = await self.pool.fetchval("""
+            UPDATE reminders SET status='executing', updated_at=now(),
+                lease_until=now() + interval '3 minutes'
+            WHERE id=$1 AND claim_id=$2 AND status='firing' AND action_result IS NULL
+                AND lease_until > now() RETURNING id
+        """, identifier, claim)
+        return value is not None
+
+    async def finish_action(self, identifier: UUID, claim: UUID, result: str) -> bool:
+        value = await self.pool.fetchval("""
+            UPDATE reminders SET status='firing', action_result=$3, updated_at=now(),
+                lease_until=now() + interval '3 minutes'
+            WHERE id=$1 AND claim_id=$2 AND status='executing' RETURNING id
+        """, identifier, claim, result)
+        return value is not None
+
+    async def completed(self, identifier: UUID, claim: UUID, notification_id: UUID | None) -> None:
         await self.pool.execute(
             """
             UPDATE reminders SET status='completed', notification_id=$3, next_check_at=NULL,

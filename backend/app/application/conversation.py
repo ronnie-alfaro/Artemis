@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -24,7 +25,7 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
-from app.domain.skills import MEMORY_CAPABILITY
+from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
 
@@ -103,6 +104,7 @@ class ConversationAgent:
                     message.id, message.channel.name, message.channel.agent_name,
                     message.conversation_id, {
                         "text": message.content,
+                        "received_at": message.received_at.isoformat(),
                         "image_context": message.image_context,
                         "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
@@ -232,6 +234,7 @@ class ConversationSkillWorker:
                     IncomingMessage(
                         id=uuid5(NAMESPACE_URL, f"{job.id}:skill:{len(job.observations)}"),
                         conversation_id=job.conversation_id,
+                        received_at=datetime.fromtimestamp(job.created_at, UTC),
                         channel=Channel(name=job.channel, agent_name=job.agent_name,
                                         allowed_capabilities=allowed,
                                         confirm_memory_changes=confirm_memory_changes),
@@ -244,7 +247,7 @@ class ConversationSkillWorker:
                     )
                 )
                 result = response.message.content
-            if capability == CURIOSITY_CAPABILITY:
+            if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY}:
                 job.decision = {}
                 job.answer = result
                 job.status = "completed"

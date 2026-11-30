@@ -68,6 +68,7 @@ function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: 
     setSkillSaveStatus("Hay cambios sin guardar.");
   };
   const skillLabel = (skill: string) => ({
+    "reminders.schedule": "Tareas programadas · Avisos y acciones",
     "curiosity.api": "Integrar APIs · Curiosidad",
     "memory.records": "Buscar y editar recuerdos · Chroma",
     "tmdb.catalog": "Películas y series · TMDB",

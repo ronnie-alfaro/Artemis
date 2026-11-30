@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import timedelta
 from uuid import UUID
 
@@ -13,11 +14,24 @@ from app.application.reminder_conditions import (
     validate_condition,
 )
 from app.domain.models import RiskLevel, Tool, ToolInvocation, utcnow
-from app.domain.reminders import Reminder, ReminderCreate, ReminderPreview, TimeTrigger, ToolTrigger
+from app.domain.reminders import (
+    ChatReminderCreate,
+    JobTrigger,
+    Reminder,
+    ReminderCreate,
+    ReminderPreview,
+    ReminderScope,
+    TimeTrigger,
+    ToolTrigger,
+)
+from app.domain.skills import REMINDERS_CAPABILITY
 from app.infrastructure.reminders import PostgresReminderStore
 from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
+CHAT_CONDITION_TOOLS = frozenset({
+    "github.read", "terraquake.query", "usenet.queue", "usenet.status", "usenet.history",
+})
 
 
 class RemindersUnavailable(RuntimeError):
@@ -28,6 +42,13 @@ class ReminderService:
     def __init__(self, tools: ToolRegistry) -> None:
         self.tools = tools
         self.store: PostgresReminderStore | None = None
+        self.chat_capabilities: Callable[[ReminderScope], Awaitable[list[str]]] | None = None
+        self.chat_delivery: Callable[[ReminderScope, str], Awaitable[None]] | None = None
+        self.chat_action: Callable[[Reminder], Awaitable[str]] | None = None
+        self.job_lookup: (
+            Callable[[ReminderScope, JobTrigger], tuple[str, str] | None] | None
+        ) = None
+        self.skill_capabilities: Mapping[str, str] = {}
 
     def storage(self) -> PostgresReminderStore:
         if self.store is None:
@@ -49,18 +70,28 @@ class ReminderService:
         return available[trigger.tool_name]
 
     async def create(self, payload: ReminderCreate) -> Reminder:
+        scope = payload.scope if isinstance(payload, ChatReminderCreate) else None
+        action = payload.action if isinstance(payload, ChatReminderCreate) else None
         if payload.request_id:
             existing = await self.storage().get(payload.request_id)
             if existing and (
                 existing.message == payload.message and existing.trigger == payload.trigger
+                and existing.scope == scope and existing.action == action
             ):
                 return existing
         if isinstance(payload.trigger, TimeTrigger):
             if payload.trigger.at <= utcnow():
                 raise ValueError("La fecha del recordatorio debe estar en el futuro.")
-        else:
+        elif isinstance(payload.trigger, ToolTrigger):
             self.validate_tool(payload.trigger)
+        elif scope is None:
+            raise ValueError("El seguimiento de trabajos se programa desde el chat de origen.")
         return await self.storage().create(payload)
+
+    async def check_access(self, scope: ReminderScope, skill: str) -> None:
+        allowed = await self.chat_capabilities(scope) if self.chat_capabilities else []
+        if REMINDERS_CAPABILITY not in allowed or self.skill_capabilities.get(skill) not in allowed:
+            raise ValueError("La habilidad necesaria no está asignada a este chat.")
 
     async def evaluate(
         self,
@@ -107,6 +138,15 @@ class ReminderWorker:
 
     async def _deliver(self, reminder: Reminder, claim: UUID) -> None:
         try:
+            if reminder.scope:
+                if self.service.chat_delivery is None:
+                    raise RemindersUnavailable("No se puede entregar al chat de origen.")
+                text = reminder.message
+                if reminder.action_result:
+                    text += "\n\n" + reminder.action_result
+                await asyncio.wait_for(self.service.chat_delivery(reminder.scope, text), timeout=45)
+                await self.service.storage().completed(reminder.id, claim, None)
+                return
             result = await self.service.tools.invoke(
                 ToolInvocation(
                     tool_name="notifications.send",
@@ -124,7 +164,7 @@ class ReminderWorker:
             message = (
                 "Notificaciones está desactivado; se reintentará."
                 if isinstance(error, NotificationsDisabled)
-                else "No se pudo encolar el aviso; revisa Notificaciones. Se reintentará."
+                else "No se pudo entregar el aviso. Se reintentará."
             )
             await self.service.storage().checked(
                 reminder.id,
@@ -137,18 +177,57 @@ class ReminderWorker:
         else:
             await self.service.storage().completed(reminder.id, claim, UUID(result.output["id"]))
 
+    async def _fire(self, reminder: Reminder, claim: UUID) -> None:
+        store = self.service.storage()
+        result = reminder.action_result
+        if reminder.status == "executing":
+            result = "La ejecución quedó sin verificar. Revisa el resultado antes de repetirla."
+        elif reminder.action and result is None:
+            if not await store.begin_action(reminder.id, claim):
+                return
+            try:
+                if self.service.chat_action is None:
+                    raise RemindersUnavailable("No se puede ejecutar la tarea programada.")
+                result = await asyncio.wait_for(self.service.chat_action(reminder), timeout=105)
+            except Exception:
+                result = "La ejecución quedó sin verificar. Revisa el resultado antes de repetirla."
+        if result is not None and reminder.action_result is None:
+            if not await store.finish_action(reminder.id, claim, result):
+                return
+            reminder = reminder.model_copy(update={"action_result": result})
+        await self._deliver(reminder, claim)
+
     async def run_once(self) -> bool:
         work = await self.service.storage().claim_due()
         if work is None:
             return False
         reminder, claim = work
-        if reminder.status == "firing":
-            await self._deliver(reminder, claim)
+        if reminder.status in {"firing", "executing"}:
+            await self._fire(reminder, claim)
             return True
         try:
             if isinstance(reminder.trigger, ToolTrigger):
+                if reminder.scope:
+                    if reminder.trigger.tool_name not in CHAT_CONDITION_TOOLS:
+                        raise ValueError("Esa consulta no está disponible desde el chat.")
+                    await self.service.check_access(
+                        reminder.scope, reminder.trigger.tool_name.split(".", 1)[0],
+                    )
                 _, result = await self.service.evaluate(reminder.trigger, reminder.last_hash)
                 matched, preview, fingerprint = result.matched, result.preview, result.fingerprint
+            elif isinstance(reminder.trigger, JobTrigger):
+                if not reminder.scope or self.service.job_lookup is None:
+                    raise RemindersUnavailable("No se puede consultar el trabajo.")
+                await self.service.check_access(reminder.scope, reminder.trigger.skill)
+                job = self.service.job_lookup(reminder.scope, reminder.trigger)
+                if job is None:
+                    raise ValueError("No se encuentra el trabajo.")
+                status = job[1]
+                expected = reminder.trigger.status
+                matched = status in {"completed", "failed"} if expected == "finished" else (
+                    status == expected
+                )
+                preview, fingerprint = f"Estado del trabajo: {status}", None
             else:
                 matched, preview, fingerprint = True, "Fecha y hora alcanzadas.", None
         except Exception:
@@ -171,7 +250,7 @@ class ReminderWorker:
             return True
         if matched:
             if await self.service.storage().begin_fire(reminder.id, claim, preview, fingerprint):
-                await self._deliver(reminder, claim)
+                await self._fire(reminder, claim)
         else:
             interval = (
                 reminder.trigger.interval_seconds
