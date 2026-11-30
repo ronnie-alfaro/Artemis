@@ -29,6 +29,7 @@ from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
 from app.agents.tmdb import TmdbAgent
 from app.agents.usenet import UsenetAgent
+from app.api.agent_directory import install_agent_directory
 from app.api.antigravity import install_antigravity_routes
 from app.api.codex import install_codex_routes
 from app.api.context_builder import router as context_builder_router
@@ -128,6 +129,7 @@ from app.domain.whatsapp import (
 )
 from app.infrastructure.approval_state import PostgresApprovalStore
 from app.infrastructure.channel_config import PostgresChannelConfigurationStore
+from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.curiosity import PostgresExplorationStore
@@ -397,6 +399,10 @@ def create_app() -> FastAPI:
 
         images = (ImageIngestion(orchestrator.interaction_memory.memory)
                   if orchestrator.interaction_memory else None)
+        directory = PostgresAgentDirectory(database_url, owner) if database_url and owner else None
+        if directory:
+            await directory.start()
+        app.state.agent_directory = directory
         if images:
             await images.start()
 
@@ -411,6 +417,11 @@ def create_app() -> FastAPI:
             return WhatsAppAgentRuntime(
                 settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
                 orchestrator.handle,
+
+            async def profile_key() -> str:
+                assert directory is not None
+                return directory.key(await directory.resolve(provider, connection.agent_name))
+
                 channel_name=provider, images=images,
                 allowed_recipient_ids=(
                     frozenset(str(value) for value in connection.allowed_user_ids)
@@ -419,6 +430,7 @@ def create_app() -> FastAPI:
             )
 
         async def validate_telegram(connection: ChannelConnection) -> None:
+                profile_key=profile_key if directory else None,
             client = HttpTelegramClient(
                 WhatsAppSettings(agent_name=connection.agent_name, token=connection.token),
                 set(connection.allowed_user_ids),
@@ -491,8 +503,10 @@ def create_app() -> FastAPI:
             if orchestrator.skill_sessions:
                 orchestrator.skill_sessions.bridge_commands = bridge.enabled
         app.state.conversation_bridge = bridge
-        await runtime.start()
-        await telegram.start()
+        for controller in (runtime, telegram):
+            await controller.start()
+            if directory and controller.connection:
+                await directory.resolve(controller.provider, controller.connection.agent_name)
         if bridge:
             bridge.start()
         await conversation_worker.start()
@@ -590,6 +604,8 @@ def create_app() -> FastAPI:
             if seerr_store:
                 await seerr_store.aclose()
             if karakeep_store:
+            if directory:
+                await directory.aclose()
                 await karakeep_store.aclose()
             if app.state.usenet_client:
                 await app.state.usenet_client.aclose()
@@ -1177,3 +1193,4 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+    install_agent_directory(app, whatsapp_assignable_capabilities)

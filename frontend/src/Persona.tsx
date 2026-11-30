@@ -96,17 +96,24 @@ function PersonaPortrait({ path, name }: { path: string; name: string }) {
   </div>;
 }
 
-function PersonaEditor({ channel, label }: { channel: AgentChannel; label: string }) {
+export function PersonaEditor({ channel, label, agentId, onSaved }: {
+  channel?: AgentChannel;
+  label: string;
+  agentId?: string;
+  onSaved?: () => void;
+}) {
   const [profile, setProfile] = useState<Profile>();
   const [draft, setDraft] = useState({ name: "", description: "", confirmMemory: true });
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  const path = agentId ? `/api/v1/agent-directory/${encodeURIComponent(agentId)}/persona` : `/api/v1/persona/${channel}`;
+  const writePath = agentId ? path : `${path}/${encodeURIComponent(profile?.agent_name ?? "")}`;
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await apiFetch(`/api/v1/persona/${channel}`, { signal: controller.signal });
+        const response = await apiFetch(path, { signal: controller.signal });
         if (response.status === 404) {
           setStatus("Agente sin configurar.");
           return;
@@ -123,7 +130,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
       }
     })();
     return () => controller.abort();
-  }, [channel]);
+  }, [path]);
 
   const name = draft.name.trim();
   const description = draft.description.trim();
@@ -138,7 +145,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
     setSaving(true);
     setStatus("");
     try {
-      const response = await apiFetch(`/api/v1/persona/${channel}/${encodeURIComponent(profile.agent_name)}`, {
+      const response = await apiFetch(writePath, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ display_name: name || undefined, persona: description,
@@ -147,6 +154,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
       if (!response.ok) throw new Error("save");
       const value: Profile = await response.json();
       setProfile(value);
+      onSaved?.();
       setDraft({ name: value.display_name ?? "", description: value.persona,
             confirmMemory: value.confirm_memory_changes ?? true });
       setStatus("PERSONA guardada. Se aplicará al próximo mensaje.");
@@ -170,7 +178,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
       </div>
       <div className="persona-layout">
         <PersonaPortrait key={profile.agent_name}
-          path={`/api/v1/persona/${channel}/${encodeURIComponent(profile.agent_name)}/portrait`}
+          path={`${writePath}/portrait`}
           name={profile.display_name ?? ""}/>
         <div className="persona-description">
           <label htmlFor="persona-description">Descripción del personaje</label>
@@ -184,8 +192,8 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
         <aside className="persona-details">
           <h2>Identidad</h2>
           <dl>
-            <dt>Canal</dt><dd>{label}</dd>
-            <dt>Agente</dt><dd>{profile.agent_name}</dd>
+            {!agentId && <><dt>Canal</dt><dd>{label}</dd></>}
+            <dt>Agente</dt><dd>{agentId ? label : profile.agent_name}</dd>
           </dl>
           <h2>Atributos</h2>
           <p>Disponibles en una próxima iteración.</p>

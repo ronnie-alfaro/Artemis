@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+from app.domain.channels import Provider
+from app.domain.whatsapp import DEFAULT_PERSONA
+from app.infrastructure.whatsapp_state import PostgresWhatsAppStateStore
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS artemis_agents (
+    id UUID PRIMARY KEY,
+    owner_id UUID NOT NULL REFERENCES artemis_users(id),
+    name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(owner_id, id)
+);
+CREATE TABLE IF NOT EXISTS artemis_agent_channels (
+    owner_id UUID NOT NULL,
+    provider TEXT NOT NULL CHECK (provider IN ('whatsapp', 'telegram')),
+    connection_name TEXT NOT NULL,
+    agent_id UUID NOT NULL,
+    PRIMARY KEY(owner_id, provider, connection_name),
+    FOREIGN KEY(owner_id, agent_id) REFERENCES artemis_agents(owner_id, id)
+);
+"""
+
+
+class PostgresAgentDirectory(PostgresWhatsAppStateStore):
+    def __init__(self, database_url: str, owner_id: UUID) -> None:
+        super().__init__(database_url, owner_id=owner_id)
+        self.owner = owner_id
+
+    async def start(self) -> None:
+        await super().start()
+        await self._connection_pool.execute(SCHEMA)
+
+    @staticmethod
+    def key(agent_id: UUID) -> str:
+        return f"agent:{agent_id}"
+
+    async def list_agents(self) -> list[dict]:
+        rows = await self._connection_pool.fetch("""
+            SELECT id, COALESCE(p.display_name, a.name) AS name
+            FROM artemis_agents a LEFT JOIN whatsapp_agent_personas p
+                ON p.agent_name = 'agent:' || a.id::text AND p.owner_id = a.owner_id
+            WHERE a.owner_id=$1 ORDER BY a.created_at, a.id
+        """, self.owner)
+        return [dict(row) for row in rows]
+
+    async def owns(self, agent_id: UUID) -> bool:
+        return bool(await self._connection_pool.fetchval("""
+            SELECT EXISTS(SELECT 1 FROM artemis_agents WHERE owner_id=$1 AND id=$2)
+        """, self.owner, agent_id))
+
+    async def create(self, name: str) -> UUID:
+        identifier = uuid4()
+        persona = DEFAULT_PERSONA.replace("Artemis", name, 1)
+        async with self._connection_pool.acquire() as connection, connection.transaction():
+            await connection.execute(
+                "INSERT INTO artemis_agents(id, owner_id, name) VALUES($1,$2,$3)",
+                identifier, self.owner, name,
+            )
+            await connection.execute("""
+                INSERT INTO whatsapp_agent_personas(agent_name, owner_id, persona, display_name)
+                VALUES($1,$2,$3,$4)
+            """, self.key(identifier), self.owner, persona, name)
+            await connection.execute("""
+                INSERT INTO whatsapp_agent_profiles(agent_name, greeting) VALUES($1,$2)
+            """, self.key(identifier), f"Hola, soy {name}.")
+        return identifier
+
+    async def resolve(self, provider: Provider, connection_name: str) -> UUID:
+        pool = self._connection_pool
+        statement = """
+            SELECT agent_id FROM artemis_agent_channels
+            WHERE owner_id=$1 AND provider=$2 AND connection_name=$3
+        """
+        existing = await pool.fetchval(statement, self.owner, provider, connection_name)
+        if existing is not None:
+            return existing
+        # Serializes adoption across live pollers and API requests.
+        async with pool.acquire() as connection, connection.transaction():
+            await connection.execute("SELECT pg_advisory_xact_lock(1949832105)")
+            existing = await connection.fetchval(statement, self.owner, provider, connection_name)
+            if existing is not None:
+                return existing
+            identifier = uuid4()
+            legacy = connection_name if provider == "whatsapp" else f"telegram:{connection_name}"
+            name = "Artemis" if provider == "whatsapp" else "Artemis · Telegram"
+            profile_key = self.key(identifier)
+            await connection.execute(
+                "INSERT INTO artemis_agents(id, owner_id, name) VALUES($1,$2,$3)",
+                identifier, self.owner, name,
+            )
+            await connection.execute("""
+                INSERT INTO whatsapp_agent_personas
+                    (agent_name, owner_id, persona, core, portrait, display_name,
+                     confirm_memory_changes)
+                SELECT $1, owner_id, persona, core, portrait, display_name, confirm_memory_changes
+                FROM whatsapp_agent_personas
+                WHERE agent_name=$2 AND owner_id=$3
+            """, profile_key, legacy, self.owner)
+            await connection.execute("""
+                INSERT INTO whatsapp_agent_profiles(agent_name, greeting)
+                SELECT $1, greeting FROM whatsapp_agent_profiles WHERE agent_name=$2
+            """, profile_key, legacy)
+            await connection.execute("""
+                INSERT INTO whatsapp_skill_bindings(agent_name, capability)
+                SELECT $1, capability FROM whatsapp_skill_bindings WHERE agent_name=$2
+            """, profile_key, legacy)
+            await connection.execute("""
+                INSERT INTO artemis_agent_channels(owner_id, provider, connection_name, agent_id)
+                VALUES($1,$2,$3,$4)
+            """, self.owner, provider, connection_name, identifier)
+            return identifier
+
+    async def assign(self, provider: Provider, connection_name: str, agent_id: UUID) -> None:
+        await self._connection_pool.execute("""
+            INSERT INTO artemis_agent_channels(owner_id, provider, connection_name, agent_id)
+            VALUES($1,$2,$3,$4) ON CONFLICT(owner_id, provider, connection_name)
+            DO UPDATE SET agent_id=EXCLUDED.agent_id
+        """, self.owner, provider, connection_name, agent_id)

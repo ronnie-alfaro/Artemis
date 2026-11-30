@@ -45,6 +45,7 @@ class WhatsAppAgentRuntime:
         channel_name: str = "whatsapp",
         images: ImageIngestion | None = None,
         allowed_recipient_ids: frozenset[str] | None = None,
+        profile_key: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._settings, self._client, self._state, self._handle = settings, client, state, handle
         self.images = images
@@ -52,6 +53,7 @@ class WhatsAppAgentRuntime:
         self._channel_name = channel_name
         self._agent_key = (settings.agent_name if channel_name == "whatsapp"
                            else f"{channel_name}:{settings.agent_name}")
+        self._resolve_profile_key = profile_key
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self._recipient_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -88,37 +90,43 @@ class WhatsAppAgentRuntime:
             last_error=self._last_error,
         )
 
+    async def _profile_key(self) -> str:
+        return await self._resolve_profile_key() if self._resolve_profile_key else self._agent_key
+
     async def capabilities(self) -> list[str]:
-        return await self._state.capabilities_for(self._agent_key)
+        return await self._state.capabilities_for(await self._profile_key())
 
     async def set_capabilities(self, capabilities: list[str]) -> None:
-        await self._state.set_capabilities(self._agent_key, capabilities)
+        await self._state.set_capabilities(await self._profile_key(), capabilities)
 
     async def persona_profile(self) -> PersonaProfile:
-        return await self._state.persona_for(self._agent_key)
+        return await self._state.persona_for(await self._profile_key())
 
     async def set_persona(
         self, persona: str, display_name: str | None = None,
         confirm_memory_changes: bool | None = None,
     ) -> None:
         await self._state.set_persona(
-            self._agent_key, persona, display_name, confirm_memory_changes,
+            await self._profile_key(), persona, display_name, confirm_memory_changes,
         )
 
     async def portrait(self) -> bytes | None:
-        return await self._state.portrait_for(self._agent_key)
+        return await self._state.portrait_for(await self._profile_key())
 
     async def set_portrait(self, portrait: bytes) -> bool:
-        return await self._state.set_portrait(self._agent_key, portrait)
+        return await self._state.set_portrait(await self._profile_key(), portrait)
 
     async def greeting(self) -> str:
-        greeting = await self._state.greeting_for(self._agent_key)
+        return await self._greeting_for(await self._profile_key())
+
+    async def _greeting_for(self, key: str) -> str:
+        greeting = await self._state.greeting_for(key)
         if self._channel_name == "telegram" and greeting == "Hola, soy tu asistente de WhatsApp.":
             return "Hola, soy tu asistente de Telegram."
         return greeting
 
     async def set_greeting(self, greeting: str) -> None:
-        await self._state.set_greeting(self._agent_key, greeting)
+        await self._state.set_greeting(await self._profile_key(), greeting)
 
     async def notification_recipients(self) -> list[str]:
         participants = await self._state.participants_for(self._agent_key)
@@ -193,8 +201,9 @@ class WhatsAppAgentRuntime:
         conversation_id = await self._state.conversation_for(
             self._agent_key, inbound.sender_id
         )
-        capabilities = await self.capabilities()
-        greeting = await self.greeting()
+        profile_key = await self._profile_key()
+        capabilities = await self._state.capabilities_for(profile_key)
+        greeting = await self._greeting_for(profile_key)
         # A status call is deliberately limited to messages that Artemis will answer.
         await self._client.mark_read(inbound.id, typing=True)
         records = []
@@ -244,7 +253,7 @@ class WhatsAppAgentRuntime:
                 plan=ExecutionPlan(conversation_id=conversation_id, nodes=[]), executions=[],
             )
         else:
-            profile = await self.persona_profile()
+            profile = await self._state.persona_for(profile_key)
             response = await self._handle(
                 IncomingMessage(
                     id=uuid5(NAMESPACE_URL, f"{self._channel_name}:{self._agent_key}:{inbound.id}"),

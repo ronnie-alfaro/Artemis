@@ -1,0 +1,24 @@
+.managed-agent-controls, .managed-agent-controls form, .managed-agent-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.managed-agent-controls label {
+  display: grid;
+  gap: 6px;
+}
+.managed-agent-heading {
+  align-items: center;
+  margin-top: 24px;
+}
+.managed-channels article {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.managed-channels article small { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.managed-channels > .text-button { margin-top: 14px; }

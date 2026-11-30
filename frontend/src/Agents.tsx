@@ -11,44 +11,36 @@ type WhatsAppChannelStatus = {
   last_error: string | null;
 };
 
-function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: AgentChannel; bridgeRevision: number }) {
-  const channelLabel = channel === "telegram" ? "Telegram" : "WhatsApp";
-  const [whatsapp, setWhatsApp] = useState<WhatsAppChannelStatus | null>(null);
+export function AgentSkillsEditor({ apiFetch, endpoint, available }: Props & {
+  endpoint: string;
+  available?: string[];
+}) {
   const [availableSkills, setAvailableSkills] = useState<string[]>([]);
   const [boundSkills, setBoundSkills] = useState<string[]>([]);
   const [savedSkills, setSavedSkills] = useState<string[]>([]);
   const [skillSaveStatus, setSkillSaveStatus] = useState<string | null>(null);
   const [savingSkills, setSavingSkills] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    let active = true;
-    void apiFetch(`/api/v1/channels/${channel}`)
-      .then((response) => response.ok ? response.json() as Promise<WhatsAppChannelStatus> : null)
-      .then(async (status) => {
-        if (!active) return;
-        setWhatsApp(status);
-        if (!status?.configured || !status.agent_name) return;
-        const binding = await apiFetch(`/api/v1/agents/${channel}/${status.agent_name}/skills`);
-        if (binding.ok && active) {
-          const body = await binding.json() as { capabilities: string[]; available_capabilities: string[] };
-          setBoundSkills(body.capabilities); setSavedSkills(body.capabilities); setAvailableSkills(body.available_capabilities);
-        }
-      })
-      .catch(() => { if (active) setWhatsApp(null); });
-    return () => { active = false; };
-  }, [apiFetch, channel]);
-
-  const rows = [["Asistente general", "Conversa y utiliza las habilidades asignadas según lo que necesites.", "Activo · sistema"]];
-  if (whatsapp?.configured) {
-    rows.push([
-      `Agente de ${channelLabel} · ${whatsapp.agent_name ?? "sin nombre"}`,
-      whatsapp.last_error ?? "Conversación conectada con tus habilidades y herramientas.",
-      whatsapp.running ? `Activo · ${channelLabel}` : "Configurado · iniciando",
-    ]);
-  }
+    const controller = new AbortController();
+    void apiFetch(endpoint, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error("load");
+      const body = await response.json() as { capabilities: string[]; available_capabilities?: string[] };
+      if (controller.signal.aborted) return;
+      setBoundSkills(body.capabilities);
+      setSavedSkills(body.capabilities);
+      setAvailableSkills(body.available_capabilities ?? []);
+      setLoaded(true);
+    }).catch(() => {
+      if (!controller.signal.aborted) setSkillSaveStatus("No se pudieron cargar las habilidades.");
+    });
+    return () => controller.abort();
+  }, [apiFetch, endpoint]);
+  const catalog = available ?? availableSkills;
   const saveSkills = () => {
-    if (!whatsapp?.agent_name) return;
+    if (!loaded) return;
     setSavingSkills(true); setSkillSaveStatus(null);
-    void apiFetch(`/api/v1/agents/${channel}/${whatsapp.agent_name}/skills`, {
+    void apiFetch(endpoint, {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ capabilities: boundSkills.filter(skill => skill !== "assistant.status") }),
     }).then(async response => {
       if (!response.ok) { setSkillSaveStatus("No se pudieron guardar las habilidades. Inténtalo de nuevo."); return; }
@@ -62,8 +54,9 @@ function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: 
   };
   const moveSkill = (event: DragEvent, target: "bound" | "available") => {
     event.preventDefault();
+    if (!loaded || savingSkills) return;
     const capability = event.dataTransfer.getData("text/plain");
-    if (!availableSkills.includes(capability)) return;
+    if (!catalog.includes(capability)) return;
     setBoundSkills(target === "bound" ? [...new Set([...boundSkills, capability])] : boundSkills.filter(item => item !== capability));
     setSkillSaveStatus("Hay cambios sin guardar.");
   };
@@ -80,37 +73,64 @@ function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: 
     "codex.assistant": "Asistencia y herramientas · Codex",
   }[skill] ?? skill);
   const skillsChanged = boundSkills.length !== savedSkills.length || boundSkills.some(skill => !savedSkills.includes(skill));
+  if (!loaded) return <p role={skillSaveStatus ? "alert" : "status"}>
+    {skillSaveStatus ?? "Cargando habilidades…"}
+  </p>;
+  return <section className="panel skill-binding">
+    <div>
+      <h3>Habilidades del agente</h3>
+      <p>Arrastra una habilidad o púlsala para cambiar su asignación. Los cambios se aplican en los canales del agente.</p>
+    </div>
+    <div className="binding-lanes">
+      <div className="binding-lane" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "available")}>
+        <strong>Habilidades disponibles</strong>
+        {catalog.filter(skill => !boundSkills.includes(skill)).map(skill =>
+          <button disabled={!loaded || savingSkills} draggable key={skill} onClick={() => toggleSkill(skill)}
+            onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
+      </div>
+      <div className="binding-lane agent-drop" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "bound")}>
+        <strong>Asignadas al agente</strong>
+        <button disabled>Conversación natural</button>
+        {boundSkills.filter(skill => skill !== "assistant.status").map(skill =>
+          <button disabled={!loaded || savingSkills} draggable key={skill} onClick={() => toggleSkill(skill)}
+            onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
+      </div>
+    </div>
+    <div className="binding-save">
+      <span role="status">{skillSaveStatus ?? (skillsChanged ? "Hay cambios sin guardar." : "Todas las asignaciones están guardadas.")}</span>
+      <button className="primary" onClick={saveSkills} disabled={!loaded || !skillsChanged || savingSkills}>
+        {savingSkills ? "Guardando…" : "Guardar habilidades asignadas"}
+      </button>
+    </div>
+  </section>;
+}
+
+function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: AgentChannel; bridgeRevision: number }) {
+  const channelLabel = channel === "telegram" ? "Telegram" : "WhatsApp";
+  const [whatsapp, setWhatsApp] = useState<WhatsAppChannelStatus | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiFetch(`/api/v1/channels/${channel}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() as Promise<WhatsAppChannelStatus> : null)
+      .then(status => { if (!controller.signal.aborted) setWhatsApp(status); })
+      .catch(() => { if (!controller.signal.aborted) setWhatsApp(null); });
+    return () => controller.abort();
+  }, [apiFetch, channel]);
+
+  const rows = [["Asistente general", "Conversa y utiliza las habilidades asignadas según lo que necesites.", "Activo · sistema"]];
+  if (whatsapp?.configured) {
+    rows.push([
+      `Agente de ${channelLabel} · ${whatsapp.agent_name ?? "sin nombre"}`,
+      whatsapp.last_error ?? "Conversación conectada con tus habilidades y herramientas.",
+      whatsapp.running ? `Activo · ${channelLabel}` : "Configurado · iniciando",
+    ]);
+  }
   return <section className="agent-profile" aria-label={`Agente de ${channelLabel}`}>
     <h2>{channelLabel}</h2>
     <List rows={rows}/>
     {whatsapp?.configured && <>
-      <section className="panel skill-binding">
-        <div>
-          <h3>Habilidades del agente</h3>
-          <p>Arrastra una habilidad o púlsala para cambiar su asignación. Guarda los cambios para que el bot los aplique en {channelLabel}.</p>
-        </div>
-        <div className="binding-lanes">
-          <div className="binding-lane" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "available")}>
-            <strong>Habilidades disponibles</strong>
-            {availableSkills.filter(skill => !boundSkills.includes(skill)).map(skill =>
-              <button draggable key={skill} onClick={() => toggleSkill(skill)}
-                onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
-          </div>
-          <div className="binding-lane agent-drop" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "bound")}>
-            <strong>Asignadas al agente</strong>
-            <button disabled>Conversación natural</button>
-            {boundSkills.filter(skill => skill !== "assistant.status").map(skill =>
-              <button draggable key={skill} onClick={() => toggleSkill(skill)}
-                onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
-          </div>
-        </div>
-        <div className="binding-save">
-          <span role="status">{skillSaveStatus ?? (skillsChanged ? "Hay cambios sin guardar." : "Todas las asignaciones están guardadas.")}</span>
-          <button className="primary" onClick={saveSkills} disabled={!skillsChanged || savingSkills}>
-            {savingSkills ? "Guardando…" : "Guardar habilidades asignadas"}
-          </button>
-        </div>
-      </section>
+      {whatsapp.agent_name && <AgentSkillsEditor apiFetch={apiFetch}
+        endpoint={`/api/v1/agents/${channel}/${encodeURIComponent(whatsapp.agent_name)}/skills`}/>}
       <section className="panel skill-binding">
         <ConversationBridgeConfiguration key={`${whatsapp.agent_name}:${bridgeRevision}`} apiFetch={apiFetch} channel={channel}/>
       </section>

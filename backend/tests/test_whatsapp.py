@@ -378,3 +378,71 @@ def test_long_choice_response_keeps_menu_together_in_last_message():
         assert state.menus[("primary", "user:123")]["options"] == [option]
 
     asyncio.run(scenario())
+
+
+def test_channel_runtimes_share_profile_changes_and_keep_transport_conversations() -> None:
+    class ProfileState(FakeState):
+        def __init__(self):
+            super().__init__()
+            self.profiles = {}
+            self.skills = {}
+            self.transport_keys = []
+
+        async def conversation_for(self, agent_name, participant_id):
+            self.transport_keys.append(agent_name)
+            return await super().conversation_for(agent_name, f"{agent_name}:{participant_id}")
+
+        async def capabilities_for(self, agent_name):
+            return self.skills.get(agent_name, ["assistant.status"])
+
+        async def set_capabilities(self, agent_name, capabilities):
+            self.skills[agent_name] = capabilities
+
+        async def persona_for(self, agent_name):
+            return self.profiles.get(agent_name, PersonaProfile())
+
+        async def set_persona(self, agent_name, persona, display_name, confirm_memory_changes):
+            self.profiles[agent_name] = PersonaProfile(
+                persona, display_name=display_name, confirm_memory_changes=confirm_memory_changes,
+            )
+
+    async def exercise():
+        state = ProfileState()
+        client = FakeClient(WhatsAppUpdateBatch(messages=[], next_offset=42))
+        selected = {"whatsapp": "agent:artemis", "telegram": "agent:artemis"}
+
+        async def handle(message):
+            return ChatResponse(
+                message=OutgoingMessage(
+                    conversation_id=message.conversation_id, content="reply", execution_id=uuid4(),
+                ),
+                plan=ExecutionPlan(conversation_id=message.conversation_id, nodes=[]),
+                executions=[],
+            )
+
+        def runtime(channel, bot):
+            async def key():
+                return selected[channel]
+            return WhatsAppAgentRuntime(
+                WhatsAppSettings(agent_name=bot, token="mock"), client, state, handle,
+                channel_name=channel, profile_key=key,
+            )
+
+        wa, tg = runtime("whatsapp", "primary"), runtime("telegram", "123")
+        await wa.set_persona("Eres Artemis", "Artemis", True)
+        await wa.set_capabilities(["assistant.status", "tmdb.catalog"])
+        assert (await tg.persona_profile()).display_name == "Artemis"
+        assert "tmdb.catalog" in await tg.capabilities()
+
+        for bot in (wa, tg):
+            await bot.send_notification("123", "prueba")
+        assert state.transport_keys == ["primary", "telegram:123"]
+        assert len(state.conversations) == 2
+
+        selected["telegram"] = "agent:hoth"
+        await tg.set_persona("Eres Hoth", "Hoth", False)
+        assert await tg.capabilities() == ["assistant.status"]
+        assert (await tg.persona_profile()).display_name == "Hoth"
+        assert (await wa.persona_profile()).display_name == "Artemis"
+
+    asyncio.run(exercise())

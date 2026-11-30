@@ -11,6 +11,7 @@ import { Tools } from "./Tools";
 import { Overview } from "./Overview";
 import { Olympus } from "./Olympus";
 import { OlympusTaskViewer } from "./OlympusTaskViewer";
+import { ManagedAgents } from "./ManagedAgents";
 import { Webhooks } from "./Webhooks";
 import { ArtemisMascot } from "./pixel/ArtemisMascot";
 import { apiFetch } from "./api";
@@ -21,7 +22,7 @@ import "./pixel/theme.css";
 
 type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
 type ToolId = "notifications" | "webhooks" | "reminders";
-type Route = { view: View; tool?: ToolId; channel?: AgentChannel };
+type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string };
 type Preferences = { theme: "dark" | "light"; motion: "full" | "reduced"; density: "comfortable" | "compact" };
 type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
 const navigation: NavigationItem[] = [
@@ -72,6 +73,7 @@ function readRoute(): Route {
     return { view, tool: detail };
   }
   if (view === "Agents" && (detail === "whatsapp" || detail === "telegram")) return { view, channel: detail };
+  if (view === "Agents" && detail) return { view, agentId: detail };
   return { view };
 }
 function readPreferences(): Preferences {
@@ -212,11 +214,11 @@ export function App() {
       window.removeEventListener("popstate", handler);
     };
   }, []);
-  const navigate = (view: View, detail?: ToolId | AgentChannel) => {
+  const navigate = (view: View, detail?: string) => {
     const admin = view === "Olympus" || view === "OlympusTasks" || (accountLogin && isAdminView({ view }));
     const section = (admin ? adminNavigation : [...navigation, webhooksNavigation])
       .find(item => item.id === view)!;
-    const path = view === "Olympus" ? "" : `#/${section.path}${detail ? `/${detail}` : ""}`;
+    const path = view === "Olympus" ? "" : `#/${section.path}${detail ? `/${encodeURIComponent(detail)}` : ""}`;
     const base = admin ? "/olympus" : "/";
     if (window.location.pathname === base) window.history.replaceState(null, "", base + path);
     else window.history.pushState(null, "", base + path);
@@ -250,12 +252,16 @@ export function App() {
     Overview: accountLogin ? <><PageHeader eyebrow="MI ESPACIO" title="Inicio"/>
       <div className="settings-grid">{userNavigation.filter(item => item.id !== "Overview").map(item =>
         <button className="panel" key={item.id} onClick={() => navigate(item.id)}><Icon name={item.icon}/>{item.label}</button>,
-      )}</div></> : <Overview navigate={navigate}/>, Agents: <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>, Skills: <Skills apiFetch={apiFetch}/>,
+      )}</div></> : <Overview navigate={navigate}/>,
+    Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel}
+      onSelectAgent={id => navigate("Agents", id)} onConnections={() => navigate("Channels")}/>
+      : <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>,
+    Skills: <Skills apiFetch={apiFetch}/>,
     Webhooks: <Webhooks apiFetch={apiFetch} onOpenNotifications={() => navigate("Tools", "notifications")}/>,
     Tools: <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}
         activeTool={route.tool ?? (accountLogin ? "reminders" : "notifications")}
         onSelectTool={tool => navigate("Tools", tool)}/>,
-    Persona: <Persona/>,
+    Persona: accountLogin ? <ManagedAgents mode="persona"/> : <Persona/>,
     Brain: <Brain/>,
     ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <Settings preferences={preferences} onChange={setPreferences}/>,

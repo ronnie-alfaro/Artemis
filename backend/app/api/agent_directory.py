@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.api.operator_auth import require_persona_owner
+from app.application.channels import ChannelController
+from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
+from app.domain.channels import Provider
+from app.domain.whatsapp import AgentPersona, PersonaUpdate
+from app.infrastructure.agent_directory import PostgresAgentDirectory
+
+
+class CreateAgent(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class AgentSkills(BaseModel):
+    capabilities: list[str] = Field(max_length=100)
+
+
+class ChannelAssignment(BaseModel):
+    connection_name: str = Field(min_length=1, max_length=64)
+
+
+def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], list[str]]) -> None:
+    def directory(request: Request) -> PostgresAgentDirectory:
+        require_persona_owner(request)
+        store = getattr(request.app.state, "agent_directory", None)
+        if store is None:
+            raise HTTPException(503, "El directorio de agentes no está disponible.")
+        return store
+
+    async def owned(request: Request, agent_id: UUID) -> PostgresAgentDirectory:
+        store = directory(request)
+        if not await store.owns(agent_id):
+            raise HTTPException(404, "Agente no encontrado.")
+        return store
+
+    async def persona_response(store: PostgresAgentDirectory, agent_id: UUID) -> AgentPersona:
+        profile = await store.persona_for(store.key(agent_id))
+        return AgentPersona(
+            agent_name=str(agent_id), persona=profile.persona, display_name=profile.display_name,
+            confirm_memory_changes=profile.confirm_memory_changes,
+        )
+
+    @app.get("/api/v1/agent-directory")
+    async def list_agents(request: Request) -> dict:
+        store = directory(request)
+        connections = []
+        for provider in ("whatsapp", "telegram"):
+            controller: ChannelController = getattr(request.app.state, provider)
+            connection = controller.connection
+            if connection:
+                identifier = await store.resolve(provider, connection.agent_name)
+                connections.append({
+                    "provider": provider, "connection_name": connection.agent_name,
+                    "agent_id": str(identifier), "enabled": connection.enabled,
+                    "running": controller.status().running,
+                })
+        return {"agents": await store.list_agents(), "connections": connections,
+                "available_capabilities": available_capabilities()}
+
+    @app.post("/api/v1/agent-directory", status_code=201)
+    async def create_agent(request: Request, payload: CreateAgent) -> dict:
+        identifier = await directory(request).create(payload.name)
+        return {"id": str(identifier), "name": payload.name}
+
+    @app.get("/api/v1/agent-directory/{agent_id}/skills", response_model=AgentSkills)
+    async def skills(request: Request, agent_id: UUID) -> AgentSkills:
+        store = await owned(request, agent_id)
+        return AgentSkills(capabilities=await store.capabilities_for(store.key(agent_id)))
+
+    @app.put("/api/v1/agent-directory/{agent_id}/skills", response_model=AgentSkills)
+    async def update_skills(request: Request, agent_id: UUID, payload: AgentSkills) -> AgentSkills:
+        store = await owned(request, agent_id)
+        key = store.key(agent_id)
+        previous = await store.capabilities_for(key)
+        requested = set(payload.capabilities)
+        if requested - set(available_capabilities()) - set(previous):
+            raise HTTPException(422, "Hay habilidades que no están disponibles para este usuario.")
+        await store.set_capabilities(key, sorted(requested))
+        return AgentSkills(capabilities=await store.capabilities_for(key))
+
+    @app.put("/api/v1/agent-directory/{agent_id}/channels/{provider}", status_code=204)
+    async def assign_channel(
+        request: Request, agent_id: UUID, provider: Provider, payload: ChannelAssignment,
+    ) -> Response:
+        store = await owned(request, agent_id)
+        controller: ChannelController = getattr(request.app.state, provider)
+        connection = controller.connection
+        if connection is None or connection.agent_name != payload.connection_name:
+            raise HTTPException(409, "La conexión cambió. Actualiza el directorio.")
+        await store.resolve(provider, connection.agent_name)
+        await store.assign(provider, connection.agent_name, agent_id)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/agent-directory/{agent_id}/persona", response_model=AgentPersona)
+    async def get_persona(request: Request, agent_id: UUID) -> AgentPersona:
+        return await persona_response(await owned(request, agent_id), agent_id)
+
+    @app.put("/api/v1/agent-directory/{agent_id}/persona", response_model=AgentPersona)
+    async def update_persona(
+        request: Request, agent_id: UUID, payload: PersonaUpdate,
+    ) -> AgentPersona:
+        store = await owned(request, agent_id)
+        if not payload.persona.strip():
+            raise HTTPException(422, "La PERSONA no puede estar vacía.")
+        await store.set_persona(
+            store.key(agent_id), payload.persona.strip(),
+            payload.display_name, payload.confirm_memory_changes,
+        )
+        return await persona_response(store, agent_id)
+
+    @app.get("/api/v1/agent-directory/{agent_id}/persona/portrait")
+    async def get_portrait(request: Request, agent_id: UUID) -> Response:
+        store = await owned(request, agent_id)
+        portrait = await store.portrait_for(store.key(agent_id))
+        if not portrait:
+            raise HTTPException(404, "El agente no tiene un retrato personalizado.")
+        return Response(portrait, media_type="image/webp")
+
+    @app.put("/api/v1/agent-directory/{agent_id}/persona/portrait")
+    async def upload_portrait(request: Request, agent_id: UUID) -> Response:
+        store = await owned(request, agent_id)
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "La imagen debe pesar como máximo 5 MB.")
+            data.extend(chunk)
+        try:
+            portrait = await asyncio.to_thread(normalize_portrait, bytes(data))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        if not await store.set_portrait(store.key(agent_id), portrait):
+            raise HTTPException(409, "No se pudo guardar el retrato.")
+        return Response(portrait, media_type="image/webp")

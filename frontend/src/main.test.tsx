@@ -380,3 +380,47 @@ it("muestra la cola del usuario seleccionado y el detalle de un error en Olympus
   expect(await screen.findByText("Este usuario no tiene tareas registradas.")).toBeTruthy();
   expect(screen.queryByText("Antigravity no pudo iniciar.")).toBeNull();
 });
+
+it("crea un agente y le asigna un canal desde su propia configuración", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  const directory = {
+    agents: [{ id: "artemis", name: "Artemis" }],
+    connections: [
+      { provider: "whatsapp", connection_name: "primary", agent_id: "artemis", enabled: true, running: false },
+      { provider: "telegram", connection_name: "123", agent_id: "artemis", enabled: true, running: false },
+    ],
+    available_capabilities: ["seerr.media"],
+  };
+  fetchMock.mockImplementation((input, init) => {
+    const path = String(input);
+    if (path === "/api/v1/auth/status") return Promise.resolve(response({
+      authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+    }));
+    if (path === "/api/v1/agent-directory" && init?.method === "POST") {
+      const agent = { id: "hoth", name: JSON.parse(String(init.body)).name };
+      directory.agents.push(agent);
+      return Promise.resolve(response(agent, 201));
+    }
+    if (path === "/api/v1/agent-directory") return Promise.resolve(response(directory));
+    if (path === "/api/v1/agent-directory/hoth/channels/telegram" && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual({ connection_name: "123" });
+      directory.connections[1].agent_id = "hoth";
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (path.endsWith("/skills") && path.startsWith("/api/v1/agent-directory/")) {
+      return Promise.resolve(response({ capabilities: ["assistant.status"] }));
+    }
+    return originalFetch(input, init);
+  });
+
+  render(<App/>);
+  const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Agentes" }));
+  expect(await screen.findByRole("option", { name: "Artemis · WhatsApp, Telegram" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Nombre del nuevo agente"), { target: { value: "Hoth" } });
+  fireEvent.click(screen.getByRole("button", { name: "Crear agente" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Usar Telegram con Hoth" }));
+  expect(await screen.findByRole("option", { name: "Hoth · Telegram" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Artemis · WhatsApp" })).toBeTruthy();
+  expect(window.location.hash).toBe("#/agentes/hoth");
+});
