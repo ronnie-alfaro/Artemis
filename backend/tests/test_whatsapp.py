@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.models import ChatResponse, ExecutionPlan, OutgoingMessage, ReactionOption
 from app.domain.whatsapp import (
+    PersonaProfile,
     WhatsAppInbound,
     WhatsAppMessageType,
     WhatsAppSettings,
@@ -86,10 +87,12 @@ class FakeState:
     async def set_capabilities(self, agent_name: str, capabilities: list[str]) -> None:
         pass
 
-    async def persona_for(self, agent_name: str) -> tuple[str, str | None]:
-        return "Eres Artemis, cercano y claro.", None
+    async def persona_for(self, agent_name: str) -> PersonaProfile:
+        return PersonaProfile("Eres Artemis, cercano y claro.")
 
-    async def set_persona(self, agent_name: str, persona: str) -> None:
+    async def set_persona(
+        self, agent_name: str, persona: str, display_name: str | None = None,
+    ) -> None:
         pass
 
     async def greeting_for(self, agent_name: str) -> str:

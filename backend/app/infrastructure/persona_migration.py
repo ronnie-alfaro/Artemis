@@ -20,6 +20,13 @@ CREATE TABLE IF NOT EXISTS whatsapp_agent_personas (
 );
 ALTER TABLE whatsapp_agent_personas ADD COLUMN IF NOT EXISTS owner_id UUID;
 ALTER TABLE whatsapp_agent_personas ADD COLUMN IF NOT EXISTS core TEXT;
+DO $$ BEGIN
+    ALTER TABLE whatsapp_agent_personas ADD COLUMN display_name TEXT;
+    UPDATE whatsapp_agent_personas SET display_name = 'Artemis'
+    WHERE persona ~* '^[[:space:][:punct:]]*(eres|soy|tu nombre es)'
+                     '[[:space:]]+artemis([^[:alnum:]_]|$)';
+EXCEPTION WHEN duplicate_column THEN NULL;
+END $$;
 """
 
 

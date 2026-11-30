@@ -156,9 +156,9 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
     message = IncomingMessage(channel=Channel(name=value.channel),
                               conversation_id=row["conversation"], content=value.message)
     catalog = await conversation_agent.catalog_for(message, capabilities)
-    persona, core = await runtime.persona_settings()
+    profile = await runtime.persona_profile()
     context = {
-        "persona": persona or DEFAULT_PERSONA, "persona_core": core,
+        "persona": profile.persona or DEFAULT_PERSONA, "persona_core": profile.core,
         "greeting": await runtime.greeting(),
         "message": value.message, "image_context": "", "skills": catalog, "observations": [],
         "actions_remaining": 4,

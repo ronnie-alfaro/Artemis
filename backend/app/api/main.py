@@ -1045,12 +1045,18 @@ def create_app() -> FastAPI:
         if not status.agent_name:
             raise HTTPException(404, "Agente sin configurar.")
         runtime = persona_runtime(provider, status.agent_name)
-        return AgentPersona(agent_name=status.agent_name, persona=await runtime.persona())
+        return await persona_response(status.agent_name, runtime)
 
     def persona_runtime(provider: Provider, agent_name: str) -> WhatsAppAgentRuntime:
         lookup = (configured_whatsapp_runtime_for if provider == "whatsapp"
                   else configured_telegram_runtime_for)
         return lookup(agent_name)
+
+    async def persona_response(agent_name: str, runtime: WhatsAppAgentRuntime) -> AgentPersona:
+        profile = await runtime.persona_profile()
+        return AgentPersona(
+            agent_name=agent_name, persona=profile.persona, display_name=profile.display_name,
+        )
 
     @app.put("/api/v1/persona/{provider}/{agent_name}", response_model=AgentPersona)
     async def update_agent_persona(
@@ -1061,8 +1067,8 @@ def create_app() -> FastAPI:
         persona = payload.persona.strip()
         if not persona:
             raise HTTPException(422, "La PERSONA no puede estar vacía.")
-        await runtime.set_persona(persona)
-        return AgentPersona(agent_name=agent_name, persona=await runtime.persona())
+        await runtime.set_persona(persona, payload.display_name)
+        return await persona_response(agent_name, runtime)
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:

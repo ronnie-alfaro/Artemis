@@ -19,6 +19,7 @@ from app.domain.models import (
     OutgoingMessage,
 )
 from app.domain.whatsapp import (
+    PersonaProfile,
     WhatsAppChannelStatus,
     WhatsAppInbound,
     WhatsAppMessageType,
@@ -93,14 +94,11 @@ class WhatsAppAgentRuntime:
     async def set_capabilities(self, capabilities: list[str]) -> None:
         await self._state.set_capabilities(self._agent_key, capabilities)
 
-    async def persona(self) -> str:
-        return (await self.persona_settings())[0]
-
-    async def persona_settings(self) -> tuple[str, str | None]:
+    async def persona_profile(self) -> PersonaProfile:
         return await self._state.persona_for(self._agent_key)
 
-    async def set_persona(self, persona: str) -> None:
-        await self._state.set_persona(self._agent_key, persona)
+    async def set_persona(self, persona: str, display_name: str | None = None) -> None:
+        await self._state.set_persona(self._agent_key, persona, display_name)
 
     async def greeting(self) -> str:
         greeting = await self._state.greeting_for(self._agent_key)
@@ -235,7 +233,7 @@ class WhatsAppAgentRuntime:
                 plan=ExecutionPlan(conversation_id=conversation_id, nodes=[]), executions=[],
             )
         else:
-            persona, persona_core = await self.persona_settings()
+            profile = await self.persona_profile()
             response = await self._handle(
                 IncomingMessage(
                     id=uuid5(NAMESPACE_URL, f"{self._channel_name}:{self._agent_key}:{inbound.id}"),
@@ -243,7 +241,7 @@ class WhatsAppAgentRuntime:
                     channel=Channel(
                         name=self._channel_name, version="agent/v1",
                         allowed_capabilities=capabilities, assistant_greeting=greeting,
-                        assistant_persona=persona, assistant_persona_core=persona_core,
+                        assistant_persona=profile.persona, assistant_persona_core=profile.core,
                         natural_conversation=True,
                         agent_name=agent,
                     ),

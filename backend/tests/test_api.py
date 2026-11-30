@@ -3,7 +3,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
-from app.domain.whatsapp import WhatsAppChannelStatus
+from app.domain.whatsapp import PersonaProfile, WhatsAppChannelStatus
 
 
 def test_chat_returns_status_response_and_request_id() -> None:
@@ -87,19 +87,22 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
     class Runtime:
         def __init__(self):
             self.personality = "Cercano y breve"
+            self.display_name = None
             self.welcome = "Hola"
 
         def status(self):
             return WhatsAppChannelStatus(configured=True, agent_name="primary", running=True)
 
-        async def persona(self):
-            return self.personality
+        async def persona_profile(self):
+            return PersonaProfile(self.personality, display_name=self.display_name)
 
         async def greeting(self):
             return self.welcome
 
-        async def set_persona(self, value):
+        async def set_persona(self, value, display_name):
             self.personality = value
+            if display_name is not None:
+                self.display_name = display_name
 
         async def set_greeting(self, value):
             self.welcome = value
@@ -110,13 +113,13 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         app.state.whatsapp, app.state.telegram = whatsapp, telegram
         response = client.put(
             "/api/v1/persona/telegram/primary",
-            json={"persona": "Hablas como pirata"},
+            json={"persona": "Hablas como pirata", "display_name": "  Capitana  "},
         )
         assert response.status_code == 200
         assert response.json()["persona"] == "Hablas como pirata"
         assert whatsapp.personality == "Cercano y breve"
         assert client.get("/api/v1/persona/telegram").json() == {
-            "agent_name": "primary", "persona": "Hablas como pirata",
+            "agent_name": "primary", "persona": "Hablas como pirata", "display_name": "Capitana",
         }
         assert client.put(
             "/api/v1/persona/telegram/other", json={"persona": "Cambio"},
@@ -151,6 +154,8 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         )
         assert updated.status_code == 200
         assert telegram.personality == "Cambio autorizado"
+        assert updated.json()["display_name"] == "Capitana"
+        assert whatsapp.display_name is None
 
 
 def test_required_auth_fails_closed_without_an_authentication_method(monkeypatch) -> None:

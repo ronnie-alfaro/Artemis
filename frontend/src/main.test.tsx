@@ -6,12 +6,13 @@ import { App } from "./main";
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 let saved: string[];
 let persona: string;
+let personaName: string;
 let requireAuth: boolean;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, "", "/");
-  saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; requireAuth = false;
+  saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; personaName = "Artemis"; requireAuth = false;
   fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/v1/auth/status") return Promise.resolve(response({ authentication_required: requireAuth }));
@@ -19,10 +20,16 @@ beforeEach(() => {
     if (requireAuth && !new Headers(init?.headers).get("Authorization")?.includes("correct-token")) return Promise.resolve(response({}, 401));
     if (path === "/api/v1/channels/telegram") return Promise.resolve(response({ configured: false, running: false, agent_name: null, last_error: null }));
     if (path === "/api/v1/channels/whatsapp") return Promise.resolve(response({ configured: true, running: true, agent_name: "primary", last_error: null }));
-    if (path === "/api/v1/persona/telegram") return Promise.resolve(response({}, 404));
+    if (path === "/api/v1/persona/telegram") {
+      return Promise.resolve(response({ agent_name: "telegram-bot", display_name: null, persona: "Sé breve." }));
+    }
     if (path.startsWith("/api/v1/persona/whatsapp")) {
-      if (init?.method === "PUT") persona = JSON.parse(String(init.body)).persona;
-      return Promise.resolve(response({ agent_name: "primary", persona }));
+      if (init?.method === "PUT") {
+        const value = JSON.parse(String(init.body));
+        persona = value.persona;
+        personaName = value.display_name;
+      }
+      return Promise.resolve(response({ agent_name: "primary", persona, display_name: personaName }));
     }
     if (path.endsWith("/skills") && path.includes("/agents/")) {
       if (init?.method === "PUT") saved = ["assistant.status", ...JSON.parse(String(init.body)).capabilities];
@@ -152,10 +159,17 @@ describe("Artemis en español", () => {
     expect(portrait.getAttribute("src")).toBe("/images/arty_full_nes.png");
     const field = await screen.findByLabelText("Descripción del personaje");
     expect(field).toHaveProperty("value", persona);
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Capitana" } });
     fireEvent.change(field, { target: { value: "Hablas como un pirata amable." } });
     fireEvent.click(within(field.closest("section")!).getByRole("button", { name: "Guardar PERSONA" }));
     await screen.findByText("PERSONA guardada. Se aplicará al próximo mensaje.");
     expect(persona).toBe("Hablas como un pirata amable.");
+    expect(personaName).toBe("Capitana");
+    expect(screen.queryByRole("img", { name: "Retrato de Artemis en pixel art" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
+    expect(await screen.findByLabelText("Nombre")).toHaveProperty("value", "");
+    expect(screen.getByText("Sin retrato")).toBeTruthy();
+    expect(screen.getByLabelText("Descripción del personaje")).toHaveProperty("value", "Sé breve.");
     expect(screen.queryByText(/Usa «utiliza HABILIDAD»/)).toBeNull();
   });
 

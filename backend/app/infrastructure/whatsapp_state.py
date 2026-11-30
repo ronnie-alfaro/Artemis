@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from app.domain.models import ReactionOption
-from app.domain.whatsapp import DEFAULT_PERSONA, DEFAULT_WHATSAPP_GREETING, WhatsAppInbound
+from app.domain.whatsapp import DEFAULT_WHATSAPP_GREETING, PersonaProfile, WhatsAppInbound
 from app.infrastructure.persona_migration import PERSONA_SCHEMA
 
 
@@ -195,22 +195,25 @@ class PostgresWhatsAppStateStore:
                     [(agent_name, capability) for capability in unique],
                 )
 
-    async def persona_for(self, agent_name: str) -> tuple[str, str | None]:
+    async def persona_for(self, agent_name: str) -> PersonaProfile:
         row = await self._connection_pool.fetchrow(
-            "SELECT persona, core FROM whatsapp_agent_personas "
+            "SELECT persona, core, display_name FROM whatsapp_agent_personas "
             "WHERE agent_name=$1 AND owner_id IS NOT DISTINCT FROM $2",
             agent_name, self._owner_id,
         )
-        return (row["persona"], row["core"]) if row else (DEFAULT_PERSONA, None)
+        return PersonaProfile(**dict(row)) if row else PersonaProfile()
 
-    async def set_persona(self, agent_name: str, persona: str) -> None:
+    async def set_persona(
+        self, agent_name: str, persona: str, display_name: str | None = None,
+    ) -> None:
         await self._connection_pool.execute(
-            "INSERT INTO whatsapp_agent_personas(agent_name, persona, owner_id) VALUES($1,$2,$3) "
-            "ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, "
+            "INSERT INTO whatsapp_agent_personas(agent_name, persona, owner_id, display_name) "
+            "VALUES($1,$2,$3,$4) ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, "
+            "display_name=COALESCE(EXCLUDED.display_name, whatsapp_agent_personas.display_name), "
             "core=CASE WHEN whatsapp_agent_personas.persona=EXCLUDED.persona "
             "THEN whatsapp_agent_personas.core END, updated_at=now() "
             "WHERE whatsapp_agent_personas.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id",
-            agent_name, persona, self._owner_id,
+            agent_name, persona, self._owner_id, display_name,
         )
 
     async def greeting_for(self, agent_name: str) -> str:

@@ -5,10 +5,12 @@ import { Icon, PageHeader } from "./ui";
 import "./persona.css";
 
 const DESCRIPTION_LIMIT = 8000;
+const NAME_LIMIT = 64;
+type Profile = { agent_name: string; persona: string; display_name: string | null };
 
-function PersonaEditor({ channel, label }: { channel: string; label: string }) {
-  const [profile, setProfile] = useState<{ agent_name: string; persona: string }>();
-  const [draft, setDraft] = useState("");
+function PersonaEditor({ channel, label }: { channel: AgentChannel; label: string }) {
+  const [profile, setProfile] = useState<Profile>();
+  const [draft, setDraft] = useState({ name: "", description: "" });
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -22,10 +24,10 @@ function PersonaEditor({ channel, label }: { channel: string; label: string }) {
           return;
         }
         if (!response.ok) throw new Error("load");
-        const value = await response.json();
+        const value: Profile = await response.json();
         if (!controller.signal.aborted) {
           setProfile(value);
-          setDraft(value.persona);
+          setDraft({ name: value.display_name ?? "", description: value.persona });
         }
       } catch {
         if (!controller.signal.aborted) setStatus("No se pudo cargar la PERSONA.");
@@ -34,21 +36,26 @@ function PersonaEditor({ channel, label }: { channel: string; label: string }) {
     return () => controller.abort();
   }, [channel]);
 
+  const name = draft.name.trim();
+  const description = draft.description.trim();
+  const changed = name !== (profile?.display_name ?? "") || description !== profile?.persona;
+  const isArtemis = profile?.display_name?.toLowerCase() === "artemis";
+
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!profile || !draft.trim() || saving) return;
+    if (!profile || !name || !description || !changed || saving) return;
     setSaving(true);
     setStatus("");
     try {
       const response = await apiFetch(`/api/v1/persona/${channel}/${encodeURIComponent(profile.agent_name)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ persona: draft.trim() }),
+        body: JSON.stringify({ display_name: name, persona: description }),
       });
       if (!response.ok) throw new Error("save");
-      const value = await response.json();
+      const value: Profile = await response.json();
       setProfile(value);
-      setDraft(value.persona);
+      setDraft({ name: value.display_name ?? "", description: value.persona });
       setStatus("PERSONA guardada. Se aplicará al próximo mensaje.");
     } catch {
       setStatus("No se pudo guardar la PERSONA.");
@@ -57,34 +64,52 @@ function PersonaEditor({ channel, label }: { channel: string; label: string }) {
     }
   }
 
-  return <section className="persona-sheet" aria-labelledby="persona-character">
-    <figure className="persona-portrait">
-      <img src="/images/arty_full_nes.png" width={1024} height={1536} alt="Retrato de Artemis en pixel art"/>
-    </figure>
-    <div className="persona-details">
-      <header className="persona-identity">
-        <h2 id="persona-character">Artemis</h2>
-        <dl>
-          <div><dt>Canal</dt><dd>{label}</dd></div>
-          {profile && <div><dt>Agente</dt><dd>{profile.agent_name}</dd></div>}
-        </dl>
-      </header>
-      {profile && <form className="persona-description" onSubmit={save}>
-        <label htmlFor={`persona-${channel}`}>Descripción del personaje</label>
-        <p id="persona-description-help">Define cómo habla Artemis, cómo actúa y qué debe tener en cuenta al responder.</p>
-        <textarea id={`persona-${channel}`} aria-describedby="persona-description-help"
-          value={draft} maxLength={DESCRIPTION_LIMIT} disabled={saving}
-          onChange={event => { setDraft(event.target.value); setStatus(""); }}/>
-        <div className="persona-actions">
-          <span className="persona-count">{draft.length.toLocaleString("es-ES")} / {DESCRIPTION_LIMIT.toLocaleString("es-ES")}</span>
-          <button className="primary" disabled={saving || !draft.trim() || draft.trim() === profile.persona}>
-            <Icon name="check" size={16}/>
-            {saving ? "Guardando…" : "Guardar PERSONA"}
-          </button>
+  if (!profile) return <p role="status">{status || "Cargando…"}</p>;
+
+  return <section className="persona-sheet" aria-label={`Ficha de ${profile.display_name ?? label}`}>
+    <form onSubmit={save}>
+      <div className="persona-name">
+        <label htmlFor="persona-name">Nombre</label>
+        <input id="persona-name" maxLength={NAME_LIMIT} value={draft.name} disabled={saving}
+          required onChange={event => {
+            setDraft({ ...draft, name: event.target.value }); setStatus("");
+          }}/>
+      </div>
+      <div className="persona-layout">
+        <figure className="persona-portrait">
+          {isArtemis ? <img src="/images/arty_full_nes.png" width={1024} height={1536}
+            alt="Retrato de Artemis en pixel art"/> : <div className="persona-portrait-empty">
+            <Icon name="agents" size={36}/>
+            <span>Sin retrato</span>
+          </div>}
+        </figure>
+        <div className="persona-description">
+          <label htmlFor="persona-description">Descripción del personaje</label>
+          <textarea id="persona-description" value={draft.description} required
+            maxLength={DESCRIPTION_LIMIT} disabled={saving}
+            onChange={event => {
+              setDraft({ ...draft, description: event.target.value }); setStatus("");
+            }}/>
+          <span className="persona-count">{draft.description.length.toLocaleString("es-ES")} / {DESCRIPTION_LIMIT.toLocaleString("es-ES")}</span>
         </div>
-      </form>}
-      <p role="status">{status || (profile ? "" : "Cargando…")}</p>
-    </div>
+        <aside className="persona-details">
+          <h2>Identidad</h2>
+          <dl>
+            <dt>Canal</dt><dd>{label}</dd>
+            <dt>Agente</dt><dd>{profile.agent_name}</dd>
+          </dl>
+          <h2>Atributos</h2>
+          <p>Disponibles en una próxima iteración.</p>
+        </aside>
+      </div>
+      <footer className="persona-actions">
+        <p role="status">{status}</p>
+        <button className="primary" disabled={saving || !name || !description || !changed}>
+          <Icon name="check" size={16}/>
+          {saving ? "Guardando…" : "Guardar PERSONA"}
+        </button>
+      </footer>
+    </form>
   </section>;
 }
 
@@ -92,7 +117,7 @@ export function Persona() {
   const [channel, setChannel] = useState<AgentChannel>("whatsapp");
   return <>
     <PageHeader eyebrow="FICHA DE PERSONAJE" title="PERSONA"/>
-    <div className="agent-switch persona-channels" role="group" aria-label="Canal del agente">
+    <div className="agent-switch" role="group" aria-label="Canal del agente">
       <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => setChannel("whatsapp")}>WhatsApp</button>
       <button type="button" aria-pressed={channel === "telegram"} onClick={() => setChannel("telegram")}>Telegram</button>
     </div>

@@ -4,7 +4,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.domain.models import OutgoingMessage, ReactionOption
-from app.domain.whatsapp import WhatsAppInbound, WhatsAppUpdateBatch
+from app.domain.whatsapp import PersonaProfile, WhatsAppInbound, WhatsAppUpdateBatch
 
 
 class WhatsAppClient(Protocol):
@@ -60,9 +60,11 @@ class WhatsAppStateStore(Protocol):
 
     async def set_capabilities(self, agent_name: str, capabilities: list[str]) -> None: ...
 
-    async def persona_for(self, agent_name: str) -> tuple[str, str | None]: ...
+    async def persona_for(self, agent_name: str) -> PersonaProfile: ...
 
-    async def set_persona(self, agent_name: str, persona: str) -> None: ...
+    async def set_persona(
+        self, agent_name: str, persona: str, display_name: str | None = None,
+    ) -> None: ...
 
     async def greeting_for(self, agent_name: str) -> str: ...
 
