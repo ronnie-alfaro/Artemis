@@ -109,8 +109,7 @@ class ConversationAgent:
                         "greeting": message.channel.assistant_greeting or "",
                         "assigned_skills": [skill["capability"] for skill in skills],
                         "skills": [
-                            skill for skill in skills if skill["capability"]
-                            not in {"codex.assistant", "antigravity.assistant"}
+                            skill for skill in skills if skill["capability"] != "codex.assistant"
                         ],
                         "approval_ids": [
                             str(item.id) for item in

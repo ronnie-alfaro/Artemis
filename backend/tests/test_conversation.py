@@ -113,39 +113,61 @@ def test_help_and_former_menus_also_go_to_conversation(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_bridge_reports_assigned_skills_without_execution_contracts(tmp_path, monkeypatch):
+async def test_bridge_exposes_and_dispatches_assigned_antigravity(tmp_path, monkeypatch):
     orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
     bot.allowed += ["codex.assistant", "antigravity.assistant"]
     channel = channel.model_copy(update={"allowed_capabilities": bot.allowed})
     store = SimpleNamespace(
         enqueue=AsyncMock(), providers=AsyncMock(return_value=["codex"]),
         history=AsyncMock(return_value=[]), finish=AsyncMock(),
+        checkpoint=AsyncMock(return_value=True),
     )
     agent = orchestrator.registry.get("conversation")
     agent.bridge_store = store
     agent.bridge_enabled = AsyncMock(return_value=True)
-    await orchestrator.handle(IncomingMessage(
-        conversation_id=bot.conversation, channel=channel, content="¿Qué puedes hacer?",
-    ))
+    command = "Revisa la configuración de Docker Compose del proyecto sin modificarla."
+    turn = IncomingMessage(
+        conversation_id=bot.conversation, channel=channel,
+        content=f"Pídele a Antigravity esta tarea: {command}",
+    )
+    await orchestrator.handle(turn)
     payload = store.enqueue.await_args.args[-1]
     assert set(payload["assigned_skills"]) == {
         "usenet.downloads", "codex.assistant", "antigravity.assistant",
     }
 
-    bot.allowed.remove("antigravity.assistant")
     bridge = RustBridge(
         store, "http://bridge", {"telegram": SimpleNamespace(runtime=bot)},
         orchestrator.handle, lambda *_: [],
     )
-    decide = AsyncMock(return_value=Outcome())
+    decision = {"capability": "antigravity.assistant", "command": command, "reply": ""}
+    decide = AsyncMock(return_value=Outcome.model_validate({"decision": decision}))
+    bot.recipient_for_conversation = AsyncMock(return_value="42")
     monkeypatch.setattr(bridge, "_decide", decide)
     try:
-        row = {"channel": "telegram", "bot": "primary", "provider": None}
+        row = {
+            "id": turn.id, "conversation": bot.conversation,
+            "channel": "telegram", "bot": "primary", "provider": None,
+            "decision": json.dumps(decision),
+        }
         await bridge._model(row, payload, [])
         request = decide.await_args.args[0]
         context = json.loads(request["prompt"].split("\n\n", 1)[1])
-        assert set(context["assigned_skills"]) == {"usenet.downloads", "codex.assistant"}
+        assert set(context["assigned_skills"]) == set(payload["assigned_skills"])
+        assert set(request["capabilities"]) == {"usenet.downloads", "antigravity.assistant"}
+        await bridge._skill(row, payload, [])
+        [job] = orchestrator.antigravity_queue.recent()
+        assert job.prompt == command and job.mode == "chat"
+        assert "recibida" in store.finish.await_args.args[1]
+
+        bot.allowed.remove("antigravity.assistant")
+        decide.return_value = Outcome()
+        await bridge._model(row, payload, [])
+        request = decide.await_args.args[0]
         assert request["capabilities"] == ["usenet.downloads"]
+        await bridge._skill({**row, "id": uuid4()}, payload, [])
+        assert orchestrator.antigravity_queue.recent() == [job]
+        assert "no está disponible" in store.finish.await_args.args[1]
     finally:
         await bridge.client.aclose()
 
