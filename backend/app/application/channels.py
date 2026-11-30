@@ -77,8 +77,12 @@ class ChannelController:
                 token = self.connection.token if self.connection else None
             if token is None:
                 raise ValueError("Introduce el token para la primera configuración.")
+            agent_name = payload.agent_name or (
+                self.connection.agent_name if self.connection else "primary"
+            )
             candidate = ChannelConnection(
-                **{**payload.model_dump(exclude={"token"}), "token": token}
+                enabled=payload.enabled, token=token, agent_name=agent_name,
+                allowed_user_ids=payload.allowed_user_ids,
             )
             candidate.validate_for(self.provider)
             if candidate.enabled and self.validate:

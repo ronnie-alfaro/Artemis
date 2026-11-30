@@ -31,7 +31,7 @@ class ChannelConnection(BaseModel):
 class ChannelConfigurationInput(BaseModel):
     enabled: bool = True
     token: SecretStr | None = None
-    agent_name: str = Field(default="primary", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    agent_name: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
     allowed_user_ids: list[int] = Field(default_factory=list)
 
 

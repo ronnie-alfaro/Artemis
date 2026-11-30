@@ -58,6 +58,20 @@ def controller():
     return ChannelController("telegram", store, environment, Runtime), kms
 
 
+def test_whatsapp_uses_default_identity_on_creation_and_preserves_it_on_key_rotation():
+    async def run():
+        template, _ = controller()
+        channel = ChannelController("whatsapp", template.store, None, Runtime)
+        await channel.start()
+        created = await channel.configure(ChannelConfigurationInput(token=SecretStr("test-key")))
+        assert created.agent_name == "primary"
+        await channel.configure(ChannelConfigurationInput(agent_name="existing-agent"))
+        updated = await channel.configure(ChannelConfigurationInput(token=SecretStr("new-key")))
+        assert updated.agent_name == "existing-agent"
+
+    asyncio.run(run())
+
+
 def test_encrypted_save_live_reload_blank_token_and_disable_survive_restart():
     async def run():
         channel, kms = controller()

@@ -1,6 +1,9 @@
 # WhatsApp Third-Party Agent channel
 
-Artemis implements the documented WhatsApp Agent Platform API as a channel adapter. It does not create agents remotely: create the agent in WhatsApp (`Settings > Agents > Create an agent`), obtain its API key, then inject that key as `WHATSAPP_AGENT_TOKEN` through a secret manager. Do not commit the token or enter it through the Artemis API.
+Create the agent in WhatsApp (`Settings > Agents > Create an agent`) and obtain its API key.
+In Artemis, open **Conexiones → Crear canal de WhatsApp** and enter that key.
+Artemis stores it through the configured encrypted storage. Deployments can also
+supply it as `WHATSAPP_AGENT_TOKEN` through their secret manager.
 
 ## Runtime topology
 
