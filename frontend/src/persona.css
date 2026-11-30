@@ -56,7 +56,6 @@
   margin: 0;
   border: 5px double #b78755;
   outline: 1px solid #614230;
-  background: #090708;
 }
 
 .persona-portrait img {
@@ -70,7 +69,7 @@
   display: grid;
   justify-items: center;
   gap: 9px;
-  color: #dcc7a7;
+  color: var(--muted);
   font: .7rem var(--pixel-label);
 }
 
