@@ -248,6 +248,7 @@ it("separa la navegación personal y el directorio de Olympus", async () => {
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
   expect(within(nav).queryByRole("button", { name: "Cerebro" })).toBeNull();
   expect(within(nav).getByRole("button", { name: "Conexiones" })).toBeTruthy();
+  expect(within(nav).getByRole("button", { name: "PERSONA" })).toBeTruthy();
   fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
   await screen.findByRole("heading", { name: "Usuarios" });
   await screen.findByRole("button", { name: "Revocar otras sesiones" });
@@ -258,4 +259,9 @@ it("separa la navegación personal y el directorio de Olympus", async () => {
   expect(await screen.findByRole("button", { name: "Suspender cuenta_prueba" })).toBeTruthy();
   fireEvent.click(within(nav).getByRole("button", { name: "Mi espacio" }));
   expect(await screen.findByRole("heading", { name: "Inicio" })).toBeTruthy();
+  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  fireEvent.click(within(nav).getByRole("button", { name: "PERSONA" }));
+  expect(await screen.findByRole("heading", { name: "PERSONA" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/");
+  expect(window.location.hash).toBe("#/persona");
 });
