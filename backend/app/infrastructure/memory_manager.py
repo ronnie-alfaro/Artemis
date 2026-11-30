@@ -98,17 +98,33 @@ class MemoryManager:
                        metadata: dict[str, str]) -> str:
         """Store selected memories and temporary image indexes idempotently."""
         self._validate(agent, text)
-        key = str(uuid5(NAMESPACE_URL, f"artemis-event:{agent}:{event_id}"))
+        slot = metadata.get("profile_slot")
+        identity = (
+            f"{metadata['channel']}:{metadata['conversation_id']}:{slot}" if slot else event_id
+        )
+        key = str(uuid5(NAMESPACE_URL, f"artemis-event:{agent}:{identity}"))
         with self._lock:
             image = metadata.get("kind") == "image"
             target = self._collection(_IMAGE_COLLECTION if image else "agent_memory")
             if image:
                 self._purge_expired_images(target)
-            if not target.get(ids=[key], include=[])["ids"]:
-                target.add(ids=[key], documents=[text], embeddings=self._embed(text),
-                           metadatas=[{**metadata, "agent": agent,
-                                       "source": "image_context" if image else "selected"}])
+            existing = target.get(ids=[key], include=["metadatas"])["metadatas"]
+            if not existing or (slot and existing[0]["created_at"] < metadata["created_at"]):
+                target.upsert(ids=[key], documents=[text], embeddings=self._embed(text),
+                              metadatas=[{**metadata, "agent": agent,
+                                          "source": "image_context" if image else "selected"}])
         return key
+
+    def profile_memories(self, agent: str, channel: str, conversation: str) -> list[str]:
+        with self._lock:
+            target = self._collection("agent_memory")
+            scope = self._scope(agent, (channel, conversation))
+            result = target.get(where={"$and": [scope, {"kind": "profile"}]},
+                                include=["documents", "metadatas"], limit=3)
+        return [text for _, text in sorted(
+            (metadata["profile_slot"], text) for text, metadata in
+            zip(result["documents"], result["metadatas"], strict=True)
+        )]
 
     @staticmethod
     def _purge_expired_images(target: Any) -> None:

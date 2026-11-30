@@ -55,18 +55,29 @@ class ContextSource:
         self, row: Mapping[str, Any], text: str, settings: ContextSettings,
     ) -> list[str]:
         policy = settings.components["memory"]
-        if (not settings.semantic_memory or not settings.max_memories or len(text.strip()) < 8
+        if (not settings.semantic_memory or not settings.max_memories
                 or not policy.enabled or policy.recovery == "never"):
             return []
+        scope = (row["bot"], row["channel"], str(row["conversation"]))
+        try:
+            profile = await asyncio.wait_for(
+                asyncio.to_thread(self.memory.profile_memories, *scope), timeout=2,
+            )
+        except Exception:
+            profile = []
+        notes = [redact(note) for note in profile[:settings.max_memories]]
+        if len(text.strip()) < 8 or len(notes) >= settings.max_memories:
+            return notes
         try:
             matches = await asyncio.wait_for(asyncio.to_thread(
-                self.memory.context_memories, row["bot"], row["channel"],
-                str(row["conversation"]), text[:2000], settings.max_memories * 3,
+                self.memory.context_memories, *scope, text[:2000], settings.max_memories * 3,
             ), timeout=2)
         except Exception:
-            return []
+            return notes
         scored = []
         for item in matches:
+            if item.get("kind") == "profile":
+                continue
             similarity = 1 - item["distance"]
             if policy.recovery != "always" and similarity < settings.memory_threshold:
                 continue
@@ -79,7 +90,7 @@ class ContextSource:
             scored.append((similarity + settings.memory_recency * recency + importance,
                            redact(item["text"][:900])))
         scored.sort(key=lambda item: (-item[0], item[1]))
-        return [text for _, text in scored[:settings.max_memories]]
+        return (notes + [note for _, note in scored])[:settings.max_memories]
 
     async def prepare(
         self, row: Mapping[str, Any], context: dict[str, Any], instructions: str,

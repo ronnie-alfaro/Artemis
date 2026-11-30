@@ -60,6 +60,13 @@ async def test_semantic_memory_requires_channel_agent_and_conversation(tmp_path)
     settings = merge_settings({"memory_threshold": 0})
     row = {"bot": "alice", "channel": "telegram", "conversation": conversation}
     assert await source.memories(row, "cat preference", settings) == ["cat preference"]
+    memory.remember_event("alice", "name", "El usuario prefiere Ron.", {
+        **metadata, "kind": "profile", "profile_slot": "name", "created_at": "2026-11-30",
+    })
+    assert await source.memories(row, "Hola", settings) == ["El usuario prefiere Ron."]
+    assert await source.memories(row, "cat preference", settings) == [
+        "El usuario prefiere Ron.", "cat preference",
+    ]
     assert await source.memories(row, "cat preference", merge_settings({
         "semantic_memory": False,
     })) == []
