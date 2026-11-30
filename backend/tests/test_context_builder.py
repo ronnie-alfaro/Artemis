@@ -92,6 +92,7 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
         "persona": "Texto completo", "persona_core": "Core", "greeting": "",
         "message": "Busca en Karakeep",
         "image_context": "", "skills": skills, "observations": [], "actions_remaining": 4,
+        "assigned_skills": [*(skill["capability"] for skill in skills), "codex.assistant"],
     }
     payload, _, _ = await source.prepare(
         {"bot": "primary", "channel": "whatsapp"}, context, "Instructions",
@@ -104,4 +105,5 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     assert payload["extended"] == "Texto completo"
     assert payload["skills"] == skills
     assert all(skill["capability"] in payload["instructions"] for skill in skills)
+    assert "codex.assistant" in payload["instructions"]
     assert merge_settings({"enabled": True}).runtime()["dynamic_tools"] is False

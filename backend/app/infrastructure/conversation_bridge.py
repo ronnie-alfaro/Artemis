@@ -18,6 +18,7 @@ class TurnPayload(TypedDict):
     persona: str
     persona_core: NotRequired[str | None]
     greeting: str
+    assigned_skills: NotRequired[list[str]]
     skills: list[dict[str, str]]
     approval_ids: list[str]
 
@@ -133,7 +134,7 @@ class BridgeStore:
             WITH completed AS (
                 UPDATE bridge_turns SET phase='done', reply=$3, provider=$4,
                     payload=payload - ARRAY['image_context', 'approval_ids', 'skills',
-                                            'persona', 'persona_core'],
+                                            'assigned_skills', 'persona', 'persona_core'],
                     observations='[]'::jsonb, context_results=$5::jsonb,
                     decision=NULL, lease=NULL, lease_until=NULL
                 WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id

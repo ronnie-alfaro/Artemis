@@ -98,6 +98,7 @@ class ConversationAgent:
         try:
             if (self.bridge_store and self.bridge_enabled and message.channel.agent_name
                     and await self.bridge_enabled()):
+                skills = await self.catalog_for(message, message.channel.allowed_capabilities)
                 await self.bridge_store.enqueue(
                     message.id, message.channel.name, message.channel.agent_name,
                     message.conversation_id, {
@@ -106,10 +107,11 @@ class ConversationAgent:
                         "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
                         "greeting": message.channel.assistant_greeting or "",
-                        "skills": await self.catalog_for(message, [
-                            c for c in message.channel.allowed_capabilities
-                            if c not in {"codex.assistant", "antigravity.assistant"}
-                        ]),
+                        "assigned_skills": [skill["capability"] for skill in skills],
+                        "skills": [
+                            skill for skill in skills if skill["capability"]
+                            not in {"codex.assistant", "antigravity.assistant"}
+                        ],
                         "approval_ids": [
                             str(item.id) for item in
                             self.approvals.pending_for_conversation(message.conversation_id)

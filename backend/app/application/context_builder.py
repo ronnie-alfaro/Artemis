@@ -119,10 +119,12 @@ class ContextSource:
                 spare -= options.safety_margin + 512
                 effective["safety_margin"] += min(overhead, max(0, spare), 3000)
             runtime_settings[provider] = effective
-        inventory = ", ".join(skill["capability"] for skill in context["skills"])
+        inventory = ", ".join(context.get(
+            "assigned_skills", [skill["capability"] for skill in context["skills"]],
+        ))
         instructions += (
             "\nInventario completo de habilidades conversacionales asignadas a este bot: "
-            f"{inventory or 'ninguna'}. Usa este inventario para responder qué puedes hacer. "
+            f"{inventory or 'ninguna'}. Enumera todas al responder qué puedes hacer. "
             "El bloque tools contiene los contratos utilizables en este turno. "
             "Una habilidad fuera de tools sigue asignada aunque su contrato no esté visible."
         )

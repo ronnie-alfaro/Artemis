@@ -1,5 +1,7 @@
 import asyncio
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -8,6 +10,7 @@ from test_usenet import FakeDownloads
 from app.api.main import build_orchestrator
 from app.application.antigravity import AntigravityDeliveryWorker
 from app.application.conversation import ConversationSkillWorker
+from app.application.rust_bridge import Outcome, RustBridge
 from app.domain.models import Channel, IncomingMessage
 
 
@@ -107,6 +110,44 @@ def test_help_and_former_menus_also_go_to_conversation(tmp_path, monkeypatch):
             assert response.executions[0].agent_name == "conversation"
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+async def test_bridge_reports_assigned_skills_without_execution_contracts(tmp_path, monkeypatch):
+    orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
+    bot.allowed += ["codex.assistant", "antigravity.assistant"]
+    channel = channel.model_copy(update={"allowed_capabilities": bot.allowed})
+    store = SimpleNamespace(
+        enqueue=AsyncMock(), providers=AsyncMock(return_value=["codex"]),
+        history=AsyncMock(return_value=[]), finish=AsyncMock(),
+    )
+    agent = orchestrator.registry.get("conversation")
+    agent.bridge_store = store
+    agent.bridge_enabled = AsyncMock(return_value=True)
+    await orchestrator.handle(IncomingMessage(
+        conversation_id=bot.conversation, channel=channel, content="¿Qué puedes hacer?",
+    ))
+    payload = store.enqueue.await_args.args[-1]
+    assert set(payload["assigned_skills"]) == {
+        "usenet.downloads", "codex.assistant", "antigravity.assistant",
+    }
+
+    bot.allowed.remove("antigravity.assistant")
+    bridge = RustBridge(
+        store, "http://bridge", {"telegram": SimpleNamespace(runtime=bot)},
+        orchestrator.handle, lambda *_: [],
+    )
+    decide = AsyncMock(return_value=Outcome())
+    monkeypatch.setattr(bridge, "_decide", decide)
+    try:
+        row = {"channel": "telegram", "bot": "primary", "provider": None}
+        await bridge._model(row, payload, [])
+        request = decide.await_args.args[0]
+        context = json.loads(request["prompt"].split("\n\n", 1)[1])
+        assert set(context["assigned_skills"]) == {"usenet.downloads", "codex.assistant"}
+        assert request["capabilities"] == ["usenet.downloads"]
+    finally:
+        await bridge.client.aclose()
 
 
 def test_old_worker_does_not_receive_conversational_jobs(tmp_path, monkeypatch):
