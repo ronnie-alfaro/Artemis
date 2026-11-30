@@ -115,13 +115,12 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
       <div className="persona-confirmations">
         <label>
           <input type="checkbox" role="switch" checked={draft.confirmMemory} disabled={saving}
-            aria-describedby="persona-confirmation-help"
             onChange={event => {
               setDraft({ ...draft, confirmMemory: event.target.checked }); setStatus("");
             }}/>
-          Pedir confirmación para cambios manuales de memoria
+          <span>Pedir confirmación para cambios manuales de memoria</span>
+          <span className="persona-switch-track" aria-hidden="true"/>
         </label>
-        <p id="persona-confirmation-help">Aplica al guardar o editar con la herramienta de memoria.</p>
       </div>
       <footer className="persona-actions">
         <p role="status">{status}</p>
