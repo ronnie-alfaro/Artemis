@@ -267,7 +267,7 @@ it("identifica al administrador con una sesión de cuenta y permite cerrarla", a
   expect(await screen.findByRole("heading", { name: "Inicia sesión" })).toBeTruthy();
 });
 
-it("separa la navegación personal y el directorio de Olympus", async () => {
+it("muestra Olympus debajo de la navegación personal sin duplicar PERSONA ni Webhooks", async () => {
   const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
   let pending = false;
   fetchMock.mockImplementation((input, init) => {
@@ -291,10 +291,14 @@ it("separa la navegación personal y el directorio de Olympus", async () => {
 
   render(<App />);
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-  expect(within(nav).queryByRole("button", { name: "Cerebro" })).toBeNull();
+  const olympus = within(nav).getByRole("group", { name: "Olympus" });
+  expect(within(olympus).getByRole("button", { name: "Cerebro" })).toBeTruthy();
+  expect(within(olympus).queryByRole("button", { name: "PERSONA" })).toBeNull();
+  expect(within(olympus).queryByRole("button", { name: "Webhooks" })).toBeNull();
+  expect(nav.lastElementChild).toBe(olympus);
   expect(within(nav).getByRole("button", { name: "Conexiones" })).toBeTruthy();
   expect(within(nav).getByRole("button", { name: "PERSONA" })).toBeTruthy();
-  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  fireEvent.click(within(olympus).getByRole("button", { name: "Usuarios" }));
   await screen.findByRole("heading", { name: "Usuarios" });
   await screen.findByRole("button", { name: "Revocar otras sesiones" });
   expect(window.location.pathname).toBe("/olympus");
@@ -302,13 +306,36 @@ it("separa la navegación personal y el directorio de Olympus", async () => {
   fireEvent.change(screen.getByLabelText("Nombre de usuario"), { target: { value: "cuenta_prueba" } });
   fireEvent.click(screen.getByRole("button", { name: "Preparar cuenta" }));
   expect(await screen.findByRole("button", { name: "Suspender cuenta_prueba" })).toBeTruthy();
-  fireEvent.click(within(nav).getByRole("button", { name: "Mi espacio" }));
+  fireEvent.click(within(nav).getByRole("button", { name: "Inicio" }));
   expect(await screen.findByRole("heading", { name: "Inicio" })).toBeTruthy();
-  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  fireEvent.click(within(olympus).getByRole("button", { name: "Usuarios" }));
   fireEvent.click(within(nav).getByRole("button", { name: "PERSONA" }));
   expect(await screen.findByRole("heading", { name: "PERSONA" })).toBeTruthy();
   expect(window.location.pathname).toBe("/");
   expect(window.location.hash).toBe("#/persona");
+  fireEvent.click(within(olympus).getByRole("button", { name: "Usuarios" }));
+  fireEvent.click(within(nav).getByRole("button", { name: "Webhooks" }));
+  expect(await screen.findByRole("heading", { name: "Webhooks" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/");
+  expect(window.location.hash).toBe("#/webhooks");
+});
+
+it("mantiene el espacio normal y protege las rutas de Olympus para una cuenta no administradora", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  fetchMock.mockImplementation((input, init) => String(input) === "/api/v1/auth/status"
+    ? Promise.resolve(response({
+        authentication_required: true, account_login: true, user: { username: "invitado", role: "user" },
+      }))
+    : originalFetch(input, init));
+
+  render(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+  expect(within(nav).queryByRole("group", { name: "Olympus" })).toBeNull();
+  expect(within(nav).getByRole("button", { name: "PERSONA" })).toBeTruthy();
+  expect(within(nav).getByRole("button", { name: "Webhooks" })).toBeTruthy();
+  window.history.pushState(null, "", "/olympus#/tareas");
+  fireEvent.popState(window);
+  expect(await screen.findByText("Olympus requiere una sesión de administrador.")).toBeTruthy();
 });
 
 it("muestra la cola del usuario seleccionado y el detalle de un error en Olympus", async () => {
@@ -342,7 +369,6 @@ it("muestra la cola del usuario seleccionado y el detalle de un error en Olympus
 
   render(<App />);
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
   fireEvent.click(within(nav).getByRole("button", { name: "Tareas" }));
   expect(window.location.hash).toBe("#/tareas");
   await screen.findByRole("option", { name: "ronnie" });

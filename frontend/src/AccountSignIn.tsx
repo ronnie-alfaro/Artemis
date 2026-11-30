@@ -2,7 +2,7 @@ import { useState } from "react";
 
 export interface AccountIdentity {
   username: string;
-  role: "admin";
+  role: "admin" | "user";
 }
 
 export function AccountSignIn({ onAuthenticated }: {

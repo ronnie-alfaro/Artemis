@@ -1,6 +1,8 @@
 # Olympus y conexiones
 
-El panel de usuario de Artemis muestra Inicio, Agentes, Conexiones, Recordatorios y Ajustes. Olympus conserva las herramientas de instalación, incluidos Cerebro, Context Builder, Webhooks globales y Habilidades. Los enlaces anteriores siguen funcionando para el administrador.
+El menú normal de Artemis incluye PERSONA y Webhooks. Las sesiones de administrador
+muestran, debajo del menú normal, la sección **Olympus** con Usuarios, Tareas,
+Habilidades, Cerebro y Context Builder. Los enlaces anteriores siguen funcionando.
 
 `/olympus` exige la sesión web de administrador. El token heredado de la API conserva su uso para automatizaciones y no concede acceso al directorio de Olympus. Preparar o suspender una cuenta y revocar las otras sesiones del administrador requiere haber iniciado sesión en los últimos diez minutos. Las operaciones se registran en PostgreSQL. Las cuentas pendientes carecen de credenciales y acceso hasta que los agentes, canales, memoria y ejecución estén aislados por propietario. El despliegue no crea cuentas de ejemplo.
 
