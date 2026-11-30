@@ -410,6 +410,9 @@ it("crea un agente y le asigna un canal desde su propia configuración", async (
     if (path.endsWith("/skills") && path.startsWith("/api/v1/agent-directory/")) {
       return Promise.resolve(response({ capabilities: ["assistant.status"] }));
     }
+    if (path === "/api/v1/agent-directory/hoth/persona") {
+      return Promise.resolve(response({ agent_name: "hoth", display_name: "Hoth", persona: "Eres Hoth." }));
+    }
     return originalFetch(input, init);
   });
 
@@ -417,10 +420,16 @@ it("crea un agente y le asigna un canal desde su propia configuración", async (
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
   fireEvent.click(within(nav).getByRole("button", { name: "Agentes" }));
   expect(await screen.findByRole("option", { name: "Artemis · WhatsApp, Telegram" })).toBeTruthy();
+  const settings = screen.getByRole("group", { name: "Configuración del agente" });
+  expect(within(settings).queryByRole("button", { name: "PERSONA" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Nombre del nuevo agente"), { target: { value: "Hoth" } });
   fireEvent.click(screen.getByRole("button", { name: "Crear agente" }));
   fireEvent.click(await screen.findByRole("button", { name: "Usar Telegram con Hoth" }));
   expect(await screen.findByRole("option", { name: "Hoth · Telegram" })).toBeTruthy();
   expect(screen.getByRole("option", { name: "Artemis · WhatsApp" })).toBeTruthy();
   expect(window.location.hash).toBe("#/agentes/hoth");
+  fireEvent.click(within(nav).getByRole("button", { name: "PERSONA" }));
+  await screen.findByRole("option", { name: "Hoth · Telegram" });
+  fireEvent.change(screen.getByLabelText("Agente"), { target: { value: "hoth" } });
+  expect(await screen.findByRole("region", { name: "Ficha de Hoth" })).toBeTruthy();
 });

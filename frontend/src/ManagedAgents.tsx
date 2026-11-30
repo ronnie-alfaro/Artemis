@@ -39,7 +39,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const [assigning, setAssigning] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
-  const [tab, setTab] = useState<"skills" | "persona" | "channels">("skills");
+  const [tab, setTab] = useState<"skills" | "channels">("skills");
   const [bridgeRevision, setBridgeRevision] = useState(0);
   const reload = () => setRevision(value => value + 1);
 
@@ -155,12 +155,11 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
       </header>}
       {mode === "agents" && <div className="agent-switch" role="group" aria-label="Configuración del agente">
         <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>Habilidades</button>
-        <button aria-pressed={tab === "persona"} onClick={() => setTab("persona")}>PERSONA</button>
         <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}>Canales</button>
       </div>}
       {mode === "agents" && tab === "skills" && <AgentSkillsEditor key={selected.id}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}
-      {(mode === "persona" || tab === "persona") && <PersonaEditor key={selected.id}
+      {mode === "persona" && <PersonaEditor key={selected.id}
         agentId={selected.id} label={selected.name} onSaved={reload}/>}
       {mode === "agents" && tab === "channels" && <>
         <section className="panel managed-channels">

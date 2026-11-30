@@ -7,7 +7,7 @@ Los bots de WhatsApp y Telegram usan AGY por defecto. El usuario puede preguntar
 
 ## Configurar el bot
 
-En **Agentes**, elige un agente y abre **PERSONA** para definir su personalidad,
+En **PERSONA**, elige un agente para definir su personalidad,
 tono y comportamiento. Por ejemplo:
 
 > Eres Artemis, cercana, ingeniosa y directa. Responde en español, brevemente, y amplía cuando te lo pidan. Ayuda a usar la aplicación y pregunta cuando la petición sea ambigua. Usa humor ocasional sin ocultar errores.
