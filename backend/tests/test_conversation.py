@@ -11,6 +11,7 @@ from app.api.main import build_orchestrator
 from app.application.antigravity import AntigravityDeliveryWorker
 from app.application.conversation import ConversationSkillWorker
 from app.application.rust_bridge import Outcome, RustBridge
+from app.application.skill_sessions import SKILL_CAPABILITIES
 from app.domain.models import Channel, IncomingMessage
 
 
@@ -113,9 +114,37 @@ def test_help_and_former_menus_also_go_to_conversation(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_bridge_exposes_and_dispatches_assigned_antigravity(tmp_path, monkeypatch):
+@pytest.mark.parametrize("channel_name", ["whatsapp", "telegram"])
+async def test_every_assigned_skill_can_be_selected_directly(tmp_path, monkeypatch, channel_name):
     orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
-    bot.allowed += ["codex.assistant", "antigravity.assistant"]
+    sessions = orchestrator.skill_sessions
+    sessions.bridge_commands = AsyncMock(return_value=True)
+    channel = channel.model_copy(update={
+        "name": channel_name,
+        "allowed_capabilities": ["assistant.status", *SKILL_CAPABILITIES.values()],
+    })
+    message = IncomingMessage(
+        conversation_id=bot.conversation, channel=channel, content="consulta de prueba",
+    )
+    for skill, capability in SKILL_CAPABILITIES.items():
+        selection = message.model_copy(update={"content": f"utiliza {skill}"})
+        switch = await orchestrator.handle(selection)
+        assert "activo." in switch.message.content
+        routed, _ = await sessions.route(message)
+        assert routed.required_capabilities == [capability]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skill", ["antigravity", "codex"])
+async def test_bridge_exposes_all_assigned_skills_and_dispatches_workers(
+    tmp_path, monkeypatch, skill,
+):
+    codex_dir = tmp_path / "codex"
+    codex_dir.mkdir()
+    (codex_dir / "heartbeat").touch()
+    monkeypatch.setenv("ARTEMIS_CODEX_QUEUE_DIR", str(codex_dir))
+    orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
+    bot.allowed = ["assistant.status", *SKILL_CAPABILITIES.values()]
     channel = channel.model_copy(update={"allowed_capabilities": bot.allowed})
     store = SimpleNamespace(
         enqueue=AsyncMock(), providers=AsyncMock(return_value=["codex"]),
@@ -128,19 +157,19 @@ async def test_bridge_exposes_and_dispatches_assigned_antigravity(tmp_path, monk
     command = "Revisa la configuración de Docker Compose del proyecto sin modificarla."
     turn = IncomingMessage(
         conversation_id=bot.conversation, channel=channel,
-        content=f"Pídele a Antigravity esta tarea: {command}",
+        content=f"Pídele a {skill} esta tarea: {command}",
     )
     await orchestrator.handle(turn)
     payload = store.enqueue.await_args.args[-1]
-    assert set(payload["assigned_skills"]) == {
-        "usenet.downloads", "codex.assistant", "antigravity.assistant",
-    }
+    assigned = set(SKILL_CAPABILITIES.values())
+    capability = SKILL_CAPABILITIES[skill]
+    assert {item["capability"] for item in payload["skills"]} == assigned
 
     bridge = RustBridge(
         store, "http://bridge", {"telegram": SimpleNamespace(runtime=bot)},
         orchestrator.handle, lambda *_: [],
     )
-    decision = {"capability": "antigravity.assistant", "command": command, "reply": ""}
+    decision = {"capability": capability, "command": command, "reply": ""}
     decide = AsyncMock(return_value=Outcome.model_validate({"decision": decision}))
     bot.recipient_for_conversation = AsyncMock(return_value="42")
     monkeypatch.setattr(bridge, "_decide", decide)
@@ -153,20 +182,29 @@ async def test_bridge_exposes_and_dispatches_assigned_antigravity(tmp_path, monk
         await bridge._model(row, payload, [])
         request = decide.await_args.args[0]
         context = json.loads(request["prompt"].split("\n\n", 1)[1])
-        assert set(context["assigned_skills"]) == set(payload["assigned_skills"])
-        assert set(request["capabilities"]) == {"usenet.downloads", "antigravity.assistant"}
+        assert set(context["assigned_skills"]) == assigned
+        assert set(request["capabilities"]) == assigned
         await bridge._skill(row, payload, [])
-        [job] = orchestrator.antigravity_queue.recent()
+        queue = getattr(orchestrator, f"{skill}_queue")
+        [job] = queue.recent()
         assert job.prompt == command and job.mode == "chat"
-        assert "recibida" in store.finish.await_args.args[1]
+        assert str(job.id)[:8] in store.finish.await_args.args[1]
 
-        bot.allowed.remove("antigravity.assistant")
+        if skill == "codex":
+            for command in ("sincronizate", "iteracion"):
+                await bridge._skill({
+                    **row, "id": uuid4(), "decision": json.dumps({**decision, "command": command}),
+                }, payload, [])
+                assert queue.recent() == [job]
+                assert "directamente" in store.finish.await_args.args[1]
+
+        bot.allowed.remove(capability)
         decide.return_value = Outcome()
         await bridge._model(row, payload, [])
         request = decide.await_args.args[0]
-        assert request["capabilities"] == ["usenet.downloads"]
+        assert set(request["capabilities"]) == assigned - {capability}
         await bridge._skill({**row, "id": uuid4()}, payload, [])
-        assert orchestrator.antigravity_queue.recent() == [job]
+        assert queue.recent() == [job]
         assert "no está disponible" in store.finish.await_args.args[1]
     finally:
         await bridge.client.aclose()

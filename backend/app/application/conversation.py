@@ -107,10 +107,7 @@ class ConversationAgent:
                         "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
                         "greeting": message.channel.assistant_greeting or "",
-                        "assigned_skills": [skill["capability"] for skill in skills],
-                        "skills": [
-                            skill for skill in skills if skill["capability"] != "codex.assistant"
-                        ],
+                        "skills": skills,
                         "approval_ids": [
                             str(item.id) for item in
                             self.approvals.pending_for_conversation(message.conversation_id)

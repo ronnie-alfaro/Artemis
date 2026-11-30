@@ -151,11 +151,9 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
         row = {"channel": value.channel, "bot": bot, "conversation": UUID(int=0), "ordinal": 0}
 
     conversation_agent = request.app.state.orchestrator.registry.get("conversation")
-    capabilities = [name for name in await runtime.capabilities()
-                    if name not in {"codex.assistant", "antigravity.assistant"}]
     message = IncomingMessage(channel=Channel(name=value.channel),
                               conversation_id=row["conversation"], content=value.message)
-    catalog = await conversation_agent.catalog_for(message, capabilities)
+    catalog = await conversation_agent.catalog_for(message, await runtime.capabilities())
     profile = await runtime.persona_profile()
     context = {
         "persona": profile.persona or DEFAULT_PERSONA, "persona_core": profile.core,
