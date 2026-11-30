@@ -1,6 +1,17 @@
-# ARTEMIS
+# Artemis
 
-Artemis es una plataforma autohospedada de agentes para un entorno privado. Centraliza conversaciones de WhatsApp y Telegram, habilidades de servicios, memoria y tareas de desarrollo en un panel web en español. Su arquitectura es un **monolito modular**: una API coordina el dominio y la persistencia; los trabajadores de Codex y Antigravity ejecutan las tareas externas al contenedor.
+Artemis es una plataforma de agentes conversacionales para equipos que operan canales de atención y automatizan tareas internas. Reúne mensajes de WhatsApp y Telegram, agentes configurables e integraciones de servicio en una consola web en español. Los operadores pueden asignar capacidades y exigir aprobación humana para operaciones sensibles.
+
+## Disponibilidad del producto
+
+La edición actual se opera como una instalación privada administrada. Un equipo puede configurar canales, agentes, memoria, recordatorios, webhooks e integraciones dentro de esa instalación. La activación de cuentas de clientes en una infraestructura compartida está condicionada a las pruebas de aislamiento y a los requisitos operativos de lanzamiento.
+
+| Audiencia | Documentación |
+| --- | --- |
+| Producto y operaciones | [Alcance y criterios de lanzamiento SaaS](docs/auditoria-saas.md) |
+| Seguridad y plataforma | [Aislamiento por cuenta](docs/aislamiento-cuentas.md) · [Controles de seguridad](docs/security.md) |
+| Operación de una instalación | [Despliegue y configuración](docs/deployment.md) |
+| Ingeniería | [Arquitectura](docs/architecture.md) · [Decisiones técnicas](docs/adr) |
 
 ## Arquitectura y despliegue
 
