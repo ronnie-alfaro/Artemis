@@ -1,6 +1,7 @@
 # Antigravity desde Artemis
 
-La habilidad utiliza `/root/.local/bin/agy` y la sesión ya autenticada del servidor.
+La habilidad busca `agy` en el PATH del servicio, que incluye `/root/.local/bin`
+y `/snap/bin`, y utiliza la sesión ya autenticada del servidor.
 Tiene cola, contexto reciente por conversación, estado y respuestas al chat de origen.
 Los bots utilizan AGY por defecto para [conversación natural y PERSONA](conversation.md), sin activar una habilidad. El modo conversacional deniega herramientas locales y usa las habilidades mediante la API.
 

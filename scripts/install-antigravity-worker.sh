@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-test -x /root/.local/bin/agy
+if ! PATH="/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin" command -v agy >/dev/null; then
+  echo 'Instala agy en una ruta visible para artemis-antigravity.' >&2
+  exit 1
+fi
 getent group artemis-codex >/dev/null || groupadd --gid 10002 artemis-codex
 if [ "$(getent group artemis-codex | cut -d: -f3)" != 10002 ]; then
   echo 'El grupo artemis-codex debe tener GID 10002 para compartir la cola con Compose.' >&2
