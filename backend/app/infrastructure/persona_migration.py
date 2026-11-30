@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS whatsapp_agent_personas (
 );
 ALTER TABLE whatsapp_agent_personas ADD COLUMN IF NOT EXISTS owner_id UUID;
 ALTER TABLE whatsapp_agent_personas ADD COLUMN IF NOT EXISTS core TEXT;
+ALTER TABLE whatsapp_agent_personas
+    ADD COLUMN IF NOT EXISTS confirm_memory_changes BOOLEAN NOT NULL DEFAULT TRUE;
 DO $$ BEGIN
     ALTER TABLE whatsapp_agent_personas ADD COLUMN display_name TEXT;
     UPDATE whatsapp_agent_personas SET display_name = 'Artemis'

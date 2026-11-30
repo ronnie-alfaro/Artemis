@@ -172,3 +172,51 @@
     justify-self: center;
   }
 }
+
+.persona-confirmations {
+  padding: 0 0 16px;
+}
+
+.persona-confirmations label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.persona-confirmations input {
+  width: 32px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.persona-confirmations input::before {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+}
+
+.persona-confirmations input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.persona-confirmations input:checked::before {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+
+.persona-confirmations p {
+  margin: 5px 0 0 42px;
+  color: var(--muted);
+  font-size: .85rem;
+}

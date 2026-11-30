@@ -6,11 +6,16 @@ import "./persona.css";
 
 const DESCRIPTION_LIMIT = 8000;
 const NAME_LIMIT = 64;
-type Profile = { agent_name: string; persona: string; display_name: string | null };
+type Profile = {
+  agent_name: string;
+  persona: string;
+  display_name: string | null;
+  confirm_memory_changes: boolean;
+};
 
 function PersonaEditor({ channel, label }: { channel: AgentChannel; label: string }) {
   const [profile, setProfile] = useState<Profile>();
-  const [draft, setDraft] = useState({ name: "", description: "" });
+  const [draft, setDraft] = useState({ name: "", description: "", confirmMemory: true });
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -27,7 +32,8 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
         const value: Profile = await response.json();
         if (!controller.signal.aborted) {
           setProfile(value);
-          setDraft({ name: value.display_name ?? "", description: value.persona });
+          setDraft({ name: value.display_name ?? "", description: value.persona,
+            confirmMemory: value.confirm_memory_changes ?? true });
         }
       } catch {
         if (!controller.signal.aborted) setStatus("No se pudo cargar la PERSONA.");
@@ -38,24 +44,28 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
 
   const name = draft.name.trim();
   const description = draft.description.trim();
-  const changed = name !== (profile?.display_name ?? "") || description !== profile?.persona;
+  const valid = Boolean(description && (name || !profile?.display_name));
+  const changed = name !== (profile?.display_name ?? "") || description !== profile?.persona
+    || draft.confirmMemory !== (profile?.confirm_memory_changes ?? true);
   const isArtemis = profile?.display_name?.toLowerCase() === "artemis";
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!profile || !name || !description || !changed || saving) return;
+    if (!profile || !valid || !changed || saving) return;
     setSaving(true);
     setStatus("");
     try {
       const response = await apiFetch(`/api/v1/persona/${channel}/${encodeURIComponent(profile.agent_name)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ display_name: name, persona: description }),
+        body: JSON.stringify({ display_name: name || undefined, persona: description,
+          confirm_memory_changes: draft.confirmMemory }),
       });
       if (!response.ok) throw new Error("save");
       const value: Profile = await response.json();
       setProfile(value);
-      setDraft({ name: value.display_name ?? "", description: value.persona });
+      setDraft({ name: value.display_name ?? "", description: value.persona,
+            confirmMemory: value.confirm_memory_changes ?? true });
       setStatus("PERSONA guardada. Se aplicará al próximo mensaje.");
     } catch {
       setStatus("No se pudo guardar la PERSONA.");
@@ -71,7 +81,7 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
       <div className="persona-name">
         <label htmlFor="persona-name">Nombre</label>
         <input id="persona-name" maxLength={NAME_LIMIT} value={draft.name} disabled={saving}
-          required onChange={event => {
+          required={Boolean(profile.display_name)} onChange={event => {
             setDraft({ ...draft, name: event.target.value }); setStatus("");
           }}/>
       </div>
@@ -102,9 +112,20 @@ function PersonaEditor({ channel, label }: { channel: AgentChannel; label: strin
           <p>Disponibles en una próxima iteración.</p>
         </aside>
       </div>
+      <div className="persona-confirmations">
+        <label>
+          <input type="checkbox" role="switch" checked={draft.confirmMemory} disabled={saving}
+            aria-describedby="persona-confirmation-help"
+            onChange={event => {
+              setDraft({ ...draft, confirmMemory: event.target.checked }); setStatus("");
+            }}/>
+          Pedir confirmación para cambios manuales de memoria
+        </label>
+        <p id="persona-confirmation-help">Aplica al guardar o editar con la herramienta de memoria.</p>
+      </div>
       <footer className="persona-actions">
         <p role="status">{status}</p>
-        <button className="primary" disabled={saving || !name || !description || !changed}>
+        <button className="primary" disabled={saving || !valid || !changed}>
           <Icon name="check" size={16}/>
           {saving ? "Guardando…" : "Guardar PERSONA"}
         </button>

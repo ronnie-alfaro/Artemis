@@ -344,11 +344,16 @@ class RustBridge:
         else:
             if not await self.store.checkpoint(row, "executing", decision=decision):
                 return
+            confirm_memory_changes = (
+                (await runtime.persona_profile()).confirm_memory_changes
+                if capability == MEMORY_CAPABILITY else True
+            )
             message = IncomingMessage(
                 id=uuid5(NAMESPACE_URL, f"{row['id']}:skill:{len(observations)}"),
                 conversation_id=row["conversation"],
                 channel=Channel(name=row["channel"], agent_name=row["bot"],
-                                allowed_capabilities=allowed),
+                                allowed_capabilities=allowed,
+                                confirm_memory_changes=confirm_memory_changes),
                 content=command,
                 image_context=payload["image_context"],
                 ephemeral_image_context=bool(payload["image_context"]),

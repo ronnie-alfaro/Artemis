@@ -58,6 +58,7 @@ class Channel(BaseModel):
     assistant_persona_core: str | None = Field(default=None, max_length=2000)
     assistant_persona: str | None = Field(default=None, max_length=8000)
     natural_conversation: bool = False
+    confirm_memory_changes: bool = True
     agent_name: str | None = None
 
 

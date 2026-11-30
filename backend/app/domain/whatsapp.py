@@ -111,6 +111,7 @@ class PersonaProfile:
     persona: str = DEFAULT_PERSONA
     core: str | None = None
     display_name: str | None = None
+    confirm_memory_changes: bool = True
 
 
 class PersonaUpdate(BaseModel):
@@ -118,7 +119,9 @@ class PersonaUpdate(BaseModel):
     persona: str = Field(min_length=1, max_length=8000)
     display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
                                                     max_length=64)] | None = None
+    confirm_memory_changes: bool | None = None
 
 
 class AgentPersona(PersonaUpdate):
     agent_name: str
+    confirm_memory_changes: bool = True

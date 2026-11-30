@@ -60,3 +60,15 @@ async def test_chat_memory_writes_need_confirmation_and_keep_chat_scope(tmp_path
     record, = json.loads(await command("buscar perro"))
     assert (record["id"], record["text"]) == (memory_id, "Tengo un perro")
     assert "No hay" in await command("confirmo")
+
+    auto = channel.model_copy(update={"confirm_memory_changes": False})
+    assert "Guardé" in await command("guardar Tengo un loro", sender_channel=auto)
+    assert "No encontré" in await command(
+        f"actualizar {memory_id} Tengo un gato", other_chat, auto,
+    )
+    assert "Actualicé" in await command(
+        f"actualizar {memory_id} Tengo un gato", sender_channel=auto,
+    )
+    assert not approvals.pending_for_conversation(chat)
+    assert json.loads(await command("buscar gato"))[0]["text"] == "Tengo un gato"
+    assert "confirmo" in await command("guardar Tengo un pez")

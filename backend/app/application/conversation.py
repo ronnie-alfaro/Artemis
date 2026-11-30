@@ -24,6 +24,7 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
+from app.domain.skills import MEMORY_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
 
@@ -225,12 +226,17 @@ class ConversationSkillWorker:
             ):
                 result = "La operación requiere confirmación del usuario. Pídesela sin ejecutarla."
             else:
+                confirm_memory_changes = (
+                    (await runtime.persona_profile()).confirm_memory_changes
+                    if capability == MEMORY_CAPABILITY else True
+                )
                 response = await self.handle(
                     IncomingMessage(
                         id=uuid5(NAMESPACE_URL, f"{job.id}:skill:{len(job.observations)}"),
                         conversation_id=job.conversation_id,
                         channel=Channel(name=job.channel, agent_name=job.agent_name,
-                                        allowed_capabilities=allowed),
+                                        allowed_capabilities=allowed,
+                                        confirm_memory_changes=confirm_memory_changes),
                         content=command,
                         image_context=("[Imagen temporal " + job.prompt.split(
                             "[Imagen temporal ", 1)[1]

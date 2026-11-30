@@ -88,21 +88,27 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         def __init__(self):
             self.personality = "Cercano y breve"
             self.display_name = None
+            self.confirm_memory_changes = True
             self.welcome = "Hola"
 
         def status(self):
             return WhatsAppChannelStatus(configured=True, agent_name="primary", running=True)
 
         async def persona_profile(self):
-            return PersonaProfile(self.personality, display_name=self.display_name)
+            return PersonaProfile(
+                self.personality, display_name=self.display_name,
+                confirm_memory_changes=self.confirm_memory_changes,
+            )
 
         async def greeting(self):
             return self.welcome
 
-        async def set_persona(self, value, display_name):
+        async def set_persona(self, value, display_name, confirm_memory_changes):
             self.personality = value
             if display_name is not None:
                 self.display_name = display_name
+            if confirm_memory_changes is not None:
+                self.confirm_memory_changes = confirm_memory_changes
 
         async def set_greeting(self, value):
             self.welcome = value
@@ -120,6 +126,7 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         assert whatsapp.personality == "Cercano y breve"
         assert client.get("/api/v1/persona/telegram").json() == {
             "agent_name": "primary", "persona": "Hablas como pirata", "display_name": "Capitana",
+            "confirm_memory_changes": True,
         }
         assert client.put(
             "/api/v1/persona/telegram/other", json={"persona": "Cambio"},
@@ -149,13 +156,16 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         client.cookies.set("__Host-artemis_session", str(app.state.persona_owner))
         assert client.get("/api/v1/persona/telegram").status_code == 200
         updated = client.put(
-            "/api/v1/persona/telegram/primary", json={"persona": "Cambio autorizado"},
+            "/api/v1/persona/telegram/primary",
+            json={"persona": "Cambio autorizado", "confirm_memory_changes": False},
             headers={"Origin": app.state.operator_origin},
         )
         assert updated.status_code == 200
         assert telegram.personality == "Cambio autorizado"
         assert updated.json()["display_name"] == "Capitana"
         assert whatsapp.display_name is None
+        assert updated.json()["confirm_memory_changes"] is False
+        assert whatsapp.confirm_memory_changes is True
 
 
 def test_required_auth_fails_closed_without_an_authentication_method(monkeypatch) -> None:

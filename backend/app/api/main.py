@@ -1056,6 +1056,7 @@ def create_app() -> FastAPI:
         profile = await runtime.persona_profile()
         return AgentPersona(
             agent_name=agent_name, persona=profile.persona, display_name=profile.display_name,
+            confirm_memory_changes=profile.confirm_memory_changes,
         )
 
     @app.put("/api/v1/persona/{provider}/{agent_name}", response_model=AgentPersona)
@@ -1067,7 +1068,7 @@ def create_app() -> FastAPI:
         persona = payload.persona.strip()
         if not persona:
             raise HTTPException(422, "La PERSONA no puede estar vacía.")
-        await runtime.set_persona(persona, payload.display_name)
+        await runtime.set_persona(persona, payload.display_name, payload.confirm_memory_changes)
         return await persona_response(agent_name, runtime)
 
     @app.post("/api/v1/chat", response_model=ChatResponse)

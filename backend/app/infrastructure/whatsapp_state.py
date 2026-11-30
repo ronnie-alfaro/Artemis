@@ -197,7 +197,8 @@ class PostgresWhatsAppStateStore:
 
     async def persona_for(self, agent_name: str) -> PersonaProfile:
         row = await self._connection_pool.fetchrow(
-            "SELECT persona, core, display_name FROM whatsapp_agent_personas "
+            "SELECT persona, core, display_name, confirm_memory_changes "
+            "FROM whatsapp_agent_personas "
             "WHERE agent_name=$1 AND owner_id IS NOT DISTINCT FROM $2",
             agent_name, self._owner_id,
         )
@@ -205,15 +206,19 @@ class PostgresWhatsAppStateStore:
 
     async def set_persona(
         self, agent_name: str, persona: str, display_name: str | None = None,
+        confirm_memory_changes: bool | None = None,
     ) -> None:
         await self._connection_pool.execute(
-            "INSERT INTO whatsapp_agent_personas(agent_name, persona, owner_id, display_name) "
-            "VALUES($1,$2,$3,$4) ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, "
+            "INSERT INTO whatsapp_agent_personas"
+            "(agent_name, persona, owner_id, display_name, confirm_memory_changes) "
+            "VALUES($1,$2,$3,$4,COALESCE($5,TRUE)) "
+            "ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, "
+            "confirm_memory_changes=COALESCE($5,whatsapp_agent_personas.confirm_memory_changes), "
             "display_name=COALESCE(EXCLUDED.display_name, whatsapp_agent_personas.display_name), "
             "core=CASE WHEN whatsapp_agent_personas.persona=EXCLUDED.persona "
             "THEN whatsapp_agent_personas.core END, updated_at=now() "
             "WHERE whatsapp_agent_personas.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id",
-            agent_name, persona, self._owner_id, display_name,
+            agent_name, persona, self._owner_id, display_name, confirm_memory_changes,
         )
 
     async def greeting_for(self, agent_name: str) -> str:

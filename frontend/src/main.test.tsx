@@ -7,12 +7,13 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 let saved: string[];
 let persona: string;
 let personaName: string;
+let confirmMemoryChanges: boolean;
 let requireAuth: boolean;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, "", "/");
-  saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; personaName = "Artemis"; requireAuth = false;
+  saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; personaName = "Artemis"; confirmMemoryChanges = true; requireAuth = false;
   fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/v1/auth/status") return Promise.resolve(response({ authentication_required: requireAuth }));
@@ -28,8 +29,9 @@ beforeEach(() => {
         const value = JSON.parse(String(init.body));
         persona = value.persona;
         personaName = value.display_name;
+        confirmMemoryChanges = value.confirm_memory_changes;
       }
-      return Promise.resolve(response({ agent_name: "primary", persona, display_name: personaName }));
+      return Promise.resolve(response({ agent_name: "primary", persona, display_name: personaName, confirm_memory_changes: confirmMemoryChanges }));
     }
     if (path.endsWith("/skills") && path.includes("/agents/")) {
       if (init?.method === "PUT") saved = ["assistant.status", ...JSON.parse(String(init.body)).capabilities];
@@ -159,12 +161,16 @@ describe("Artemis en español", () => {
     expect(portrait.getAttribute("src")).toBe("/images/arty_full_nes.png");
     const field = await screen.findByLabelText("Descripción del personaje");
     expect(field).toHaveProperty("value", persona);
+    const confirmation = screen.getByRole("switch", { name: /Pedir confirmación/ });
+    expect(confirmation).toHaveProperty("checked", true);
+    fireEvent.click(confirmation);
     fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Capitana" } });
     fireEvent.change(field, { target: { value: "Hablas como un pirata amable." } });
     fireEvent.click(within(field.closest("section")!).getByRole("button", { name: "Guardar PERSONA" }));
     await screen.findByText("PERSONA guardada. Se aplicará al próximo mensaje.");
     expect(persona).toBe("Hablas como un pirata amable.");
     expect(personaName).toBe("Capitana");
+    expect(confirmMemoryChanges).toBe(false);
     expect(screen.queryByRole("img", { name: "Retrato de Artemis en pixel art" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
     expect(await screen.findByLabelText("Nombre")).toHaveProperty("value", "");

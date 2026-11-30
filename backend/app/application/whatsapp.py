@@ -97,8 +97,13 @@ class WhatsAppAgentRuntime:
     async def persona_profile(self) -> PersonaProfile:
         return await self._state.persona_for(self._agent_key)
 
-    async def set_persona(self, persona: str, display_name: str | None = None) -> None:
-        await self._state.set_persona(self._agent_key, persona, display_name)
+    async def set_persona(
+        self, persona: str, display_name: str | None = None,
+        confirm_memory_changes: bool | None = None,
+    ) -> None:
+        await self._state.set_persona(
+            self._agent_key, persona, display_name, confirm_memory_changes,
+        )
 
     async def greeting(self) -> str:
         greeting = await self._state.greeting_for(self._agent_key)
@@ -242,6 +247,7 @@ class WhatsAppAgentRuntime:
                         name=self._channel_name, version="agent/v1",
                         allowed_capabilities=capabilities, assistant_greeting=greeting,
                         assistant_persona=profile.persona, assistant_persona_core=profile.core,
+                        confirm_memory_changes=profile.confirm_memory_changes,
                         natural_conversation=True,
                         agent_name=agent,
                     ),

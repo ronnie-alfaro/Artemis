@@ -11,6 +11,7 @@ from app.domain.models import (
     AgentResponse,
     AgentResult,
     ApprovalRequest,
+    ApprovalStatus,
     RiskLevel,
     ToolInvocation,
 )
@@ -20,7 +21,7 @@ from app.tools.registry import ToolRegistry
 HELP = (
     "Usa «buscar TEXTO» para obtener recuerdos con su ID, «guardar TEXTO» para agregar y "
     "«actualizar ID TEXTO» para editar. Para editar, usa el ID exacto obtenido al buscar. "
-    "Guardar y actualizar requieren confirmación posterior del usuario con «confirmo»."
+    "Si el agente pide confirmación, responde «confirmo» para guardar o actualizar."
 )
 COMMANDS = {"buscar": "search", "guardar": "remember", "actualizar": "update"}
 
@@ -94,23 +95,35 @@ class MemoryAgent:
         arguments["text"] = text
         name = f"memory.{action}"
         if action == "search":
-            result = await self.tools.invoke(ToolInvocation(
+            search = await self.tools.invoke(ToolInvocation(
                 tool_name=name, agent_name=self.definition.name,
                 risk_level=RiskLevel.READ, input=dict(arguments),
             ))
-            return result.output["result"]
+            return search.output["result"]
 
         pending = self.approvals.pending_for_conversation(
             message.conversation_id, agent_name=self.definition.name,
         )
-        if pending:
+        if pending and channel.confirm_memory_changes:
             return "Ya hay un cambio de memoria pendiente de confirmación."
-        self.approvals.create(
+        approval = self.approvals.create(
             conversation_id=message.conversation_id, agent_name=self.definition.name,
-            tool_name=name, parameters=arguments, reason="Confirmar cambio de memoria",
+            tool_name=name, parameters=arguments, reason=(
+                "Confirmar cambio de memoria" if channel.confirm_memory_changes
+                else "Autorizado por la configuración de PERSONA"
+            ),
             idempotency_key=f"memory:{message.id}",
         )
         await self.approvals.flush()
+        if not channel.confirm_memory_changes:
+            if approval.status is ApprovalStatus.PENDING:
+                approval = self.approvals.approve(approval.id)
+                await self.approvals.flush()
+                result = await self.approve_operation(approval)
+            else:
+                result = approval.result or {"error": "memory_write_unavailable"}
+            return self._write_response(name, result)
+
         excerpt = text if len(text) <= 400 else text[:400] + "…"
         record_label = f" {arguments['id']}" if action == "update" else ""
         return (f"¿Confirmas {command} el recuerdo{record_label}?\n"
@@ -124,9 +137,13 @@ class MemoryAgent:
                 any(pending[0].parameters.get(key) != value for key, value in scope.items())):
             return "No hay un cambio de memoria pendiente para confirmar."
         result = await self.approve_operation(self.approvals.approve(pending[0].id))
+        return self._write_response(pending[0].tool_name, result)
+
+    @staticmethod
+    def _write_response(tool_name: str, result: dict[str, str]) -> str:
         if "error" in result:
             return "No pude aplicar el cambio en Chroma."
         value = json.loads(result["result"])
-        if pending[0].tool_name == "memory.update":
+        if tool_name == "memory.update":
             return "Actualicé el recuerdo." if value else "No encontré ese ID en esta conversación."
         return f"Guardé el recuerdo con ID {value}."

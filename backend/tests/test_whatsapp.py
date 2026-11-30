@@ -92,6 +92,7 @@ class FakeState:
 
     async def set_persona(
         self, agent_name: str, persona: str, display_name: str | None = None,
+        confirm_memory_changes: bool | None = None,
     ) -> None:
         pass
 
