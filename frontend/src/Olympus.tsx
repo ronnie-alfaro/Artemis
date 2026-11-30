@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
 import { PageHeader, StatusTag } from "./ui";
 
-type User = { id: string; username: string; role: "admin" | "user"; status: "active" | "pending" | "suspended" };
+export type User = { id: string; username: string; role: "admin" | "user"; status: "active" | "pending" | "suspended" };
 type AuditEvent = { actor: string; subject: string; action: string; occurred_at: string };
 type Directory = { users: User[]; events: AuditEvent[] };
 const endpoint = "/api/v1/olympus/users";
@@ -12,7 +12,7 @@ const actions: Record<string, string> = {
   sessions_revoked: "Otras sesiones revocadas",
 };
 
-async function loadDirectory(signal?: AbortSignal): Promise<Directory> {
+export async function loadDirectory(signal?: AbortSignal): Promise<Directory> {
   const response = await apiFetch(endpoint, { signal });
   if (!response.ok) throw new Error("No se pudo cargar el directorio de usuarios.");
   return response.json();

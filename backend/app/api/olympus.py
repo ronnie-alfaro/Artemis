@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.operator_auth import COOKIE, auth_response, get_store, session_identity
+from app.application.olympus_tasks import PAGE_SIZE, OlympusTasks, Source
 from app.infrastructure.operator_auth import SESSION_SECONDS, USERNAME, OperatorAuth, token_hash
 
 
@@ -37,6 +38,43 @@ async def administrator(request: Request, *, recent: bool = False) -> OperatorAu
 
 
 def install_olympus(app: FastAPI) -> None:
+    async def user_tasks(request: Request, user_id: UUID) -> OlympusTasks | None:
+        store = await administrator(request)
+        # Legacy queues belong to the installation owner. Pending directory accounts
+        # have no execution scope and never inherit that owner's rows.
+        if await store.pool.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM artemis_users "
+            "WHERE id=$1 AND username=$2 AND role='admin')",
+            user_id, USERNAME,
+        ):
+            orchestrator = request.app.state.orchestrator
+            return OlympusTasks(
+                store.pool, orchestrator.codex_queue, orchestrator.antigravity_queue,
+            )
+        if await store.pool.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM artemis_pending_users WHERE id=$1)", user_id,
+        ):
+            return None
+        raise HTTPException(404, "Usuario no encontrado.")
+
+    @app.get("/api/v1/olympus/users/{user_id}/tasks")
+    async def tasks(
+        request: Request, user_id: UUID,
+        prefix: str = Query("", pattern=r"^[0-9a-fA-F-]{0,36}$"),
+    ) -> JSONResponse:
+        viewer = await user_tasks(request, user_id)
+        return auth_response(await viewer.snapshot(prefix.lower()) if viewer else {
+            "groups": [], "incomplete": [], "limit": PAGE_SIZE,
+        })
+
+    @app.get("/api/v1/olympus/users/{user_id}/tasks/{source}/{task_id}")
+    async def task(request: Request, user_id: UUID, source: Source, task_id: UUID) -> JSONResponse:
+        viewer = await user_tasks(request, user_id)
+        item = await viewer.detail(source, task_id) if viewer else None
+        if item is None:
+            raise HTTPException(404, "Tarea no encontrada para este usuario.")
+        return auth_response(item)
+
     @app.get("/api/v1/olympus/users")
     async def users(request: Request) -> JSONResponse:
         store = await administrator(request)

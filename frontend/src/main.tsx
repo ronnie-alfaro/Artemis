@@ -10,6 +10,7 @@ import { Brain } from "./Brain";
 import { Tools } from "./Tools";
 import { Overview } from "./Overview";
 import { Olympus } from "./Olympus";
+import { OlympusTaskViewer } from "./OlympusTaskViewer";
 import { Webhooks } from "./Webhooks";
 import { ArtemisMascot } from "./pixel/ArtemisMascot";
 import { apiFetch } from "./api";
@@ -18,7 +19,7 @@ import "./styles.css";
 import "./skills.css";
 import "./pixel/theme.css";
 
-type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus";
+type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel };
 type Preferences = { theme: "dark" | "light"; motion: "full" | "reduced"; density: "comfortable" | "compact" };
@@ -44,12 +45,13 @@ const userNavigation = navigation.filter(item =>
   : item.id === "Tools" ? { ...item, label: "Recordatorios" } : item);
 const adminNavigation = [
   olympusUsers,
+  { id: "OlympusTasks", label: "Tareas", icon: "tools", path: "tareas", description: "Colas y seguimiento de errores" } satisfies NavigationItem,
   ...navigation.filter(item => ["Persona", "Skills", "Brain", "ContextBuilder"].includes(item.id)),
   { id: "Tools", label: "Webhooks", icon: "webhook", path: "webhooks", description: "Eventos entrantes" } satisfies NavigationItem,
 ];
 
 function isAdminView(route: Route) {
-  return ["Olympus", "Skills", "Brain", "ContextBuilder"].includes(route.view) || route.tool === "webhooks";
+  return ["Olympus", "OlympusTasks", "Skills", "Brain", "ContextBuilder"].includes(route.view) || route.tool === "webhooks";
 }
 
 function readRoute(): Route {
@@ -207,11 +209,11 @@ export function App() {
     };
   }, []);
   const navigate = (view: View, detail?: ToolId | AgentChannel) => {
-    const admin = view === "Olympus" || (accountLogin && isAdminView({
+    const admin = view === "Olympus" || view === "OlympusTasks" || (accountLogin && isAdminView({
       view, tool: detail === "webhooks" ? detail : undefined,
     }));
     const path = view === "Olympus" ? "" : admin && detail === "webhooks" ? "#/webhooks" :
-      `#/${navigation.find(item => item.id === view)!.path}${detail ? `/${detail}` : ""}`;
+      `#/${(admin ? adminNavigation : navigation).find(item => item.id === view)!.path}${detail ? `/${detail}` : ""}`;
     const base = admin ? "/olympus" : "/";
     if (window.location.pathname === base) window.history.replaceState(null, "", base + path);
     else window.history.pushState(null, "", base + path);
@@ -222,7 +224,7 @@ export function App() {
   if (authUnavailable) return <main className="boot-screen"><p>No se pudo comprobar el acceso a Artemis.</p><button onClick={() => window.location.reload()}>Reintentar</button></main>;
   if (accountLogin && !identity) return <AccountSignIn onAuthenticated={setIdentity}/>;
   if (authRequired && !accountLogin && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
-  const inOlympus = route.view === "Olympus" || (accountLogin && isAdminView(route));
+  const inOlympus = route.view === "Olympus" || route.view === "OlympusTasks" || (accountLogin && isAdminView(route));
   if (inOlympus && identity?.role !== "admin") {
     return <main className="boot-screen"><p>Olympus requiere una sesión de administrador.</p>
       <a href="/">Volver a Artemis</a></main>;
@@ -231,6 +233,7 @@ export function App() {
   const selected = menu.find(item => item.id === route.view)!;
   const pages: Record<View, ReactNode> = {
     Olympus: <Olympus/>,
+    OlympusTasks: <OlympusTaskViewer/>,
     Overview: accountLogin ? <><PageHeader eyebrow="MI ESPACIO" title="Inicio"/>
       <div className="settings-grid">{userNavigation.filter(item => item.id !== "Overview").map(item =>
         <button className="panel" key={item.id} onClick={() => navigate(item.id)}><Icon name={item.icon}/>{item.label}</button>,

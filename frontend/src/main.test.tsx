@@ -310,3 +310,47 @@ it("separa la navegación personal y el directorio de Olympus", async () => {
   expect(window.location.pathname).toBe("/");
   expect(window.location.hash).toBe("#/persona");
 });
+
+it("muestra la cola del usuario seleccionado y el detalle de un error en Olympus", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  const id = "3750f7e1-f4df-50fc-bdce-b1d550063c07";
+  const task = {
+    id, source: "antigravity", category: "error", state: "failed", request: "Revisa el proyecto",
+    channel: "telegram", agent: "primary", created_at: "2026-11-30T16:47:28Z",
+  };
+  fetchMock.mockImplementation((input, init) => {
+    const path = String(input);
+    if (path === "/api/v1/auth/status") return Promise.resolve(response({
+      authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+    }));
+    if (path === "/api/v1/olympus/users") return Promise.resolve(response({ users: [
+      { id: "owner", username: "ronnie", role: "admin", status: "active" },
+      { id: "pending", username: "invitado", role: "user", status: "pending" },
+    ], events: [] }));
+    if (path.startsWith("/api/v1/olympus/users/owner/tasks?")) return Promise.resolve(response({
+      groups: [{ source: "antigravity", totals: { error: 1 }, tasks: [task] }],
+      incomplete: [], limit: 50,
+    }));
+    if (path === `/api/v1/olympus/users/owner/tasks/antigravity/${id}`) return Promise.resolve(response({
+      ...task, result: "Antigravity no pudo iniciar.", log_reference: `workspaces/${id}.stderr`,
+    }));
+    if (path.startsWith("/api/v1/olympus/users/pending/tasks?")) return Promise.resolve(response({
+      groups: [], incomplete: [], limit: 50,
+    }));
+    return originalFetch(input, init);
+  });
+
+  render(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Olympus" }));
+  fireEvent.click(within(nav).getByRole("button", { name: "Tareas" }));
+  expect(window.location.hash).toBe("#/tareas");
+  await screen.findByRole("option", { name: "ronnie" });
+  fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "owner" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Revisa el proyecto/ }));
+  expect(await screen.findByText("Antigravity no pudo iniciar.")).toBeTruthy();
+  expect(screen.getByText(`workspaces/${id}.stderr`)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "pending" } });
+  expect(await screen.findByText("Este usuario no tiene tareas registradas.")).toBeTruthy();
+  expect(screen.queryByText("Antigravity no pudo iniciar.")).toBeNull();
+});
