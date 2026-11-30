@@ -1,0 +1,126 @@
+.persona-channels {
+  max-width: 1000px;
+}
+
+.persona-sheet {
+  --portrait-edge: #a78257;
+  display: grid;
+  grid-template-columns: minmax(210px, 31%) minmax(0, 1fr);
+  max-width: 1000px;
+  margin-top: 18px;
+  border: 1px solid var(--portrait-edge);
+  background: var(--surface);
+  box-shadow: 4px 4px 0 color-mix(in srgb, var(--portrait-edge) 35%, transparent);
+}
+
+.persona-portrait {
+  position: relative;
+  display: grid;
+  align-self: stretch;
+  place-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  background: #090708;
+  border-right: 1px solid var(--portrait-edge);
+}
+
+.persona-portrait::after {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid color-mix(in srgb, var(--portrait-edge) 65%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.persona-portrait img {
+  display: block;
+  width: 100%;
+  max-width: 270px;
+  height: auto;
+}
+
+.persona-details {
+  min-width: 0;
+  padding: clamp(20px, 4vw, 42px);
+}
+
+.persona-identity {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.persona-identity h2 {
+  margin: 0 0 14px;
+  font-family: var(--pixel-title);
+  font-size: clamp(2.5rem, 5vw, 4rem);
+  line-height: .95;
+}
+
+.persona-identity dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 0;
+}
+
+.persona-identity dt,
+.persona-count {
+  color: var(--muted);
+  font: .75rem var(--pixel-label);
+}
+
+.persona-identity dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.persona-description {
+  display: grid;
+  gap: 10px;
+  padding-top: 24px;
+}
+
+.persona-description label {
+  font-family: var(--pixel-title);
+  font-size: 1.5rem;
+  line-height: 1.15;
+}
+
+.persona-description p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.persona-description textarea {
+  width: 100%;
+  min-height: 200px;
+  padding: 14px;
+  resize: vertical;
+  background: var(--surface-raised);
+  line-height: 1.55;
+}
+
+.persona-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 4px;
+}
+
+@media (max-width: 680px) {
+  .persona-sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .persona-portrait {
+    border-right: 0;
+    border-bottom: 1px solid var(--portrait-edge);
+  }
+
+  .persona-portrait img {
+    max-width: 152px;
+  }
+}

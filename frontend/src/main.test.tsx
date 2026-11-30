@@ -107,7 +107,7 @@ describe("Artemis en español", () => {
     expect(screen.queryByRole("region", { name: "Agente de WhatsApp" })).toBeNull();
 
     fireEvent.click(switcher.getByRole("button", { name: "WhatsApp" }));
-    expect(screen.queryByRole("textbox", { name: "PERSONA de WhatsApp" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Descripción del personaje" })).toBeNull();
   });
 
   it("keeps translated skill connections and operations available", async () => {
@@ -145,10 +145,12 @@ describe("Artemis en español", () => {
     expect(screen.getByRole("button", { name: "Guardar habilidades asignadas" })).toHaveProperty("disabled", false);
   });
 
-  it("saves the bot PERSONA for natural conversation", async () => {
+  it("shows the character portrait and saves its description for natural conversation", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "PERSONA" }));
-    const field = await screen.findByLabelText("PERSONA de WhatsApp");
+    const portrait = await screen.findByRole("img", { name: "Retrato de Artemis en pixel art" });
+    expect(portrait.getAttribute("src")).toBe("/images/arty_full_nes.png");
+    const field = await screen.findByLabelText("Descripción del personaje");
     expect(field).toHaveProperty("value", persona);
     fireEvent.change(field, { target: { value: "Hablas como un pirata amable." } });
     fireEvent.click(within(field.closest("section")!).getByRole("button", { name: "Guardar PERSONA" }));
