@@ -191,6 +191,7 @@ class RustBridge:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
         actions_remaining = 4 - len(observations)
         context = {
+            "persona_core": payload.get("persona_core"),
             "persona": payload["persona"], "greeting": payload["greeting"], "skills": skills,
             "message": payload["text"], "image_context": payload["image_context"],
             "history": await self.store.history(row), "observations": observations,

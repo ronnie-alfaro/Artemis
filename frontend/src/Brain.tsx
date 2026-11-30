@@ -7,7 +7,7 @@ import "./brain.css";
 type Page = { total: number; items: Memory[] };
 type Job = { id: string; name: string; mythology: string; state: string; task: string; target: string };
 type Contract = { name: string; capability: string; parameters: unknown };
-const collections = { agent_persona: "Personalidad", agent_memory: "Recuerdos", agent_relations: "Relaciones" };
+const collections = { agent_memory: "Recuerdos", agent_relations: "Relaciones" };
 const states: Record<string, string> = { pending: "Pendiente", running: "En marcha", completed: "Completado", failed: "Fallido", cancelled: "Cancelado" };
 async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await apiFetch(path, { signal });

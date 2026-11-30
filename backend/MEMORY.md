@@ -3,7 +3,7 @@ Memoria vectorial
 
 `app/infrastructure/memory_manager.py` usa ChromaDB persistente y embeddings
 normalizados de `sentence-transformers/all-MiniLM-L6-v2` calculados en CPU.
-Las colecciones son `agent_persona`, `agent_memory` y `agent_relations`.
+Las colecciones son `agent_memory` y `agent_relations`.
 Todas las consultas y borrados filtran por el agente que invoca la herramienta.
 
 Las herramientas registradas son `memory.search`, `memory.remember` y

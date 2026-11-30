@@ -127,7 +127,7 @@ class OperatorAuth:
         if len(token) != 43 or not token.isascii():
             return None
         row = await self.pool.fetchrow(
-            """SELECT u.username, u.role FROM artemis_user_sessions s
+            """SELECT u.id::text AS id, u.username, u.role FROM artemis_user_sessions s
                JOIN artemis_users u ON u.id = s.user_id
                WHERE s.token_hash = $1 AND s.expires_at > now()""", token_hash(token),
         )

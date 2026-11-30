@@ -5,14 +5,13 @@ import { App } from "./main";
 
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 let saved: string[];
-let greeting: string;
 let persona: string;
 let requireAuth: boolean;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, "", "/");
-  saved = ["assistant.status"]; greeting = "Hola, soy Artemis."; persona = "Eres Artemis, cercano y claro."; requireAuth = false;
+  saved = ["assistant.status"]; persona = "Eres Artemis, cercano y claro."; requireAuth = false;
   fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/v1/auth/status") return Promise.resolve(response({ authentication_required: requireAuth }));
@@ -20,7 +19,11 @@ beforeEach(() => {
     if (requireAuth && !new Headers(init?.headers).get("Authorization")?.includes("correct-token")) return Promise.resolve(response({}, 401));
     if (path === "/api/v1/channels/telegram") return Promise.resolve(response({ configured: false, running: false, agent_name: null, last_error: null }));
     if (path === "/api/v1/channels/whatsapp") return Promise.resolve(response({ configured: true, running: true, agent_name: "primary", last_error: null }));
-    if (path.endsWith("/profile")) { if (init?.method === "PUT") { const body = JSON.parse(String(init.body)); if (body.greeting !== undefined) greeting = body.greeting; if (body.persona !== undefined) persona = body.persona; } return Promise.resolve(response({ greeting, persona })); }
+    if (path === "/api/v1/persona/telegram") return Promise.resolve(response({}, 404));
+    if (path.startsWith("/api/v1/persona/whatsapp")) {
+      if (init?.method === "PUT") persona = JSON.parse(String(init.body)).persona;
+      return Promise.resolve(response({ agent_name: "primary", persona }));
+    }
     if (path.endsWith("/skills") && path.includes("/agents/")) {
       if (init?.method === "PUT") saved = ["assistant.status", ...JSON.parse(String(init.body)).capabilities];
       return Promise.resolve(response({ capabilities: saved, available_capabilities: ["seerr.media", "karakeep.bookmarks", "usenet.downloads"] }));
@@ -40,7 +43,7 @@ describe("Artemis en español", () => {
   it("shows Spanish navigation and removes executions and approval pages", async () => {
     render(<App/>);
     const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Agentes", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes"]);
+    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Agentes", "PERSONA", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes"]);
     expect(screen.queryByText("Runs")).toBeNull(); expect(screen.queryByText("Approvals")).toBeNull();
     expect(screen.queryByRole("button", { name: "Webhooks" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "Consola de administración", level: 1 })).toBeDefined();
@@ -94,7 +97,7 @@ describe("Artemis en español", () => {
     expect(screen.getByRole("heading", { name: "WhatsApp" })).toBeDefined();
   });
 
-  it("opens the matching agent from Channels and keeps drafts while switching agents", async () => {
+  it("opens the matching agent from Channels", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Canales" }));
     fireEvent.click(await screen.findByRole("button", { name: "Configurar agente de Telegram" }));
@@ -104,12 +107,7 @@ describe("Artemis en español", () => {
     expect(screen.queryByRole("region", { name: "Agente de WhatsApp" })).toBeNull();
 
     fireEvent.click(switcher.getByRole("button", { name: "WhatsApp" }));
-    const field = await screen.findByRole("textbox", { name: "PERSONA de WhatsApp" });
-    await waitFor(() => expect(field).toHaveProperty("value", persona));
-    fireEvent.change(field, { target: { value: "Borrador del agente" } });
-    fireEvent.click(switcher.getByRole("button", { name: "Telegram" }));
-    fireEvent.click(switcher.getByRole("button", { name: "WhatsApp" }));
-    expect(screen.getByRole("textbox", { name: "PERSONA de WhatsApp" })).toHaveProperty("value", "Borrador del agente");
+    expect(screen.queryByRole("textbox", { name: "PERSONA de WhatsApp" })).toBeNull();
   });
 
   it("keeps translated skill connections and operations available", async () => {
@@ -127,7 +125,7 @@ describe("Artemis en español", () => {
   it("preserves skill binding by drag and drop and only persists optional capabilities", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Agentes" }));
-    expect(await screen.findByLabelText("PERSONA de WhatsApp")).toBeDefined();
+    expect(await screen.findByText("Habilidades disponibles")).toBeDefined();
     const button = screen.getByRole("button", { name: "Guardar habilidades asignadas" });
     expect(button).toHaveProperty("disabled", true);
     const zone = screen.getByText("Asignadas al agente").parentElement!;
@@ -142,17 +140,18 @@ describe("Artemis en español", () => {
   it("supports keyboard-friendly assignment of skills", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Agentes" }));
-    await screen.findByLabelText("PERSONA de WhatsApp");
+    await screen.findByText("Habilidades disponibles");
     fireEvent.click(screen.getByRole("button", { name: "Buscar y guardar enlaces · Karakeep" }));
     expect(screen.getByRole("button", { name: "Guardar habilidades asignadas" })).toHaveProperty("disabled", false);
   });
 
   it("saves the bot PERSONA for natural conversation", async () => {
     render(<App/>);
-    fireEvent.click(await screen.findByRole("button", { name: "Agentes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PERSONA" }));
     const field = await screen.findByLabelText("PERSONA de WhatsApp");
+    expect(field).toHaveProperty("value", persona);
     fireEvent.change(field, { target: { value: "Hablas como un pirata amable." } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar PERSONA" }));
+    fireEvent.click(within(field.closest("section")!).getByRole("button", { name: "Guardar PERSONA" }));
     await screen.findByText("PERSONA guardada. Se aplicará al próximo mensaje.");
     expect(persona).toBe("Hablas como un pirata amable.");
     expect(screen.queryByText(/Usa «utiliza HABILIDAD»/)).toBeNull();

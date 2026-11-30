@@ -70,6 +70,14 @@ async def session_identity(request: Request, store: OperatorAuth) -> dict[str, s
     return identity
 
 
+def require_persona_owner(request: Request) -> None:
+    owner = getattr(request.app.state, "persona_owner", None)
+    if owner is not None:
+        identity = getattr(request.state, "user", None)
+        if not identity or identity.get("id") != str(owner):
+            raise HTTPException(403, "Se requiere la sesión del propietario del agente.")
+
+
 def auth_response(content: dict[str, object], status: int = 200) -> JSONResponse:
     return JSONResponse(content, status, headers={"Cache-Control": "no-store"})
 
@@ -99,10 +107,11 @@ def install_operator_auth(app: FastAPI) -> None:
         if store is None:
             required = bool(os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip())
             return auth_response({"authentication_required": required})
+        identity = await session_identity(request, store)
         return auth_response({
             "authentication_required": True,
             "account_login": True,
-            "user": await session_identity(request, store),
+            "user": {key: identity[key] for key in ("username", "role")} if identity else None,
         })
 
     @app.post(LOGIN)

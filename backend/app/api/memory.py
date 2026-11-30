@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.infrastructure.memory_manager import MEMORY_MAP_LIMIT, MemoryManager
 
-MemoryCollection = Literal["agent_persona", "agent_memory", "agent_relations"]
+MemoryCollection = Literal["agent_memory", "agent_relations"]
 
 
 class MemoryExploreRequest(BaseModel):

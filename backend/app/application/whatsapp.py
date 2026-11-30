@@ -94,6 +94,9 @@ class WhatsAppAgentRuntime:
         await self._state.set_capabilities(self._agent_key, capabilities)
 
     async def persona(self) -> str:
+        return (await self.persona_settings())[0]
+
+    async def persona_settings(self) -> tuple[str, str | None]:
         return await self._state.persona_for(self._agent_key)
 
     async def set_persona(self, persona: str) -> None:
@@ -232,6 +235,7 @@ class WhatsAppAgentRuntime:
                 plan=ExecutionPlan(conversation_id=conversation_id, nodes=[]), executions=[],
             )
         else:
+            persona, persona_core = await self.persona_settings()
             response = await self._handle(
                 IncomingMessage(
                     id=uuid5(NAMESPACE_URL, f"{self._channel_name}:{self._agent_key}:{inbound.id}"),
@@ -239,7 +243,8 @@ class WhatsAppAgentRuntime:
                     channel=Channel(
                         name=self._channel_name, version="agent/v1",
                         allowed_capabilities=capabilities, assistant_greeting=greeting,
-                        assistant_persona=await self.persona(), natural_conversation=True,
+                        assistant_persona=persona, assistant_persona_core=persona_core,
+                        natural_conversation=True,
                         agent_name=agent,
                     ),
                     content=content, ephemeral_image_context=bool(records),

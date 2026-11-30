@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
@@ -107,12 +109,18 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         whatsapp, telegram = Runtime(), Runtime()
         app.state.whatsapp, app.state.telegram = whatsapp, telegram
         response = client.put(
-            "/api/v1/agents/telegram/primary/profile",
+            "/api/v1/persona/telegram/primary",
             json={"persona": "Hablas como pirata"},
         )
         assert response.status_code == 200
         assert response.json()["persona"] == "Hablas como pirata"
         assert whatsapp.personality == "Cercano y breve"
+        assert client.get("/api/v1/persona/telegram").json() == {
+            "agent_name": "primary", "persona": "Hablas como pirata",
+        }
+        assert client.put(
+            "/api/v1/persona/telegram/other", json={"persona": "Cambio"},
+        ).status_code == 404
         client.put("/api/v1/agents/telegram/primary/profile", json={"greeting": "Bienvenido"})
         assert telegram.personality == "Hablas como pirata"
         invalid = client.put(
@@ -120,6 +128,29 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         )
         assert invalid.status_code == 422
         assert telegram.welcome == "Bienvenido"
+        app.state.persona_owner = uuid4()
+        assert client.get("/api/v1/persona/telegram").status_code == 403
+        assert client.put(
+            "/api/v1/persona/telegram/primary", json={"persona": "Cambio"},
+        ).status_code == 403
+        assert telegram.personality == "Hablas como pirata"
+
+        class Auth:
+            async def identity(self, token):
+                return {"id": token, "username": "admin", "role": "admin"}
+
+        app.state.operator_auth = Auth()
+        app.state.operator_origin = "https://artemis.example"
+        client.cookies.set("__Host-artemis_session", str(uuid4()))
+        assert client.get("/api/v1/persona/telegram").status_code == 403
+        client.cookies.set("__Host-artemis_session", str(app.state.persona_owner))
+        assert client.get("/api/v1/persona/telegram").status_code == 200
+        updated = client.put(
+            "/api/v1/persona/telegram/primary", json={"persona": "Cambio autorizado"},
+            headers={"Origin": app.state.operator_origin},
+        )
+        assert updated.status_code == 200
+        assert telegram.personality == "Cambio autorizado"
 
 
 def test_required_auth_fails_closed_without_an_authentication_method(monkeypatch) -> None:

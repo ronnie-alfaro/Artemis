@@ -2,7 +2,7 @@
 import asyncio
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from time import time
 from typing import Any
@@ -51,44 +51,6 @@ class ContextSource:
         self.store = store
         self.memory = memory
 
-    async def versions(self, agent_id: str) -> list[dict[str, Any]]:
-        return await asyncio.wait_for(asyncio.to_thread(self.memory.persona_versions, agent_id), 3)
-
-    async def save_persona(self, agent_id: str, original: str, extended: str, core: str) -> str:
-        updated = datetime.now(UTC).isoformat()
-        version = digest(f"{updated}\0{extended}\0{core}")
-        records = [
-            ("extended", digest(original), original, "original"),
-            ("extended", version, extended, "editor"),
-            ("core", version, core, "editor"),
-        ]
-        for kind, revision, text, source in records:
-            await asyncio.to_thread(
-                self.memory.save_persona_version, agent_id, text, {
-                    "version": f"{revision}:{kind}", "revision": revision,
-                    "persona_type": kind, "source": source, "status": "available",
-                    "language": "es", "updated_at": updated, "source_hash": digest(text)
-                    if kind == "extended" else digest(extended),
-                },
-            )
-        return version
-
-    async def persona(self, agent_id: str, original: str, maximum: int) -> tuple[str, str, str]:
-        try:
-            versions = await self.versions(agent_id)
-            candidates = [item for item in versions if item["persona_type"] == "core"
-                          and item["source_hash"] == digest(original)]
-            if candidates:
-                active = max(candidates, key=lambda item: item["updated_at"])
-                extended = next(item["text"] for item in versions
-                                if item["persona_type"] == "extended"
-                                and item["revision"] == active["revision"]
-                                and item["source_hash"] == digest(original))
-                return active["text"], extended, active["revision"]
-        except Exception:
-            return propose_core(original, maximum), original, "channel-fallback"
-        return propose_core(original, maximum), original, "channel-proposed"
-
     async def memories(
         self, row: Mapping[str, Any], text: str, settings: ContextSettings,
     ) -> list[str]:
@@ -129,11 +91,10 @@ class ContextSource:
         history, summary, summarized = await self.store.history(
             row, history_options, persist=persist,
         )
-        original = context["persona"] or DEFAULT_PERSONA
+        extended = context["persona"] or DEFAULT_PERSONA
         max_core = min(item.components["core"].maximum for item in entries)
-        core, extended, revision = await self.persona(
-            f"{row['channel']}:{row['bot']}", original, max_core,
-        )
+        core = context.get("persona_core") or propose_core(extended, max_core)
+        revision = digest(f"{extended}\0{core}")
         memory_options = min(entries, key=lambda item: (
             not item.semantic_memory, item.memory_threshold, -item.max_memories,
         ))

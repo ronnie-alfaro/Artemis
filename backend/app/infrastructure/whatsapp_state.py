@@ -7,13 +7,15 @@ import asyncpg
 
 from app.domain.models import ReactionOption
 from app.domain.whatsapp import DEFAULT_PERSONA, DEFAULT_WHATSAPP_GREETING, WhatsAppInbound
+from app.infrastructure.persona_migration import PERSONA_SCHEMA
 
 
 class PostgresWhatsAppStateStore:
     """Durable cursor, idempotency, and opaque participant-to-conversation mapping."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, *, owner_id: UUID | None = None) -> None:
         self._database_url = database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+        self._owner_id = owner_id
         self._pool: asyncpg.Pool | None = None
 
     async def start(self) -> None:
@@ -60,11 +62,6 @@ class PostgresWhatsAppStateStore:
                     received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                     PRIMARY KEY (agent_name, message_id)
                 );
-                CREATE TABLE IF NOT EXISTS whatsapp_agent_personas (
-                    agent_name TEXT PRIMARY KEY,
-                    persona TEXT NOT NULL,
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-                );
                 CREATE TABLE IF NOT EXISTS whatsapp_agent_profiles (
                     agent_name TEXT PRIMARY KEY,
                     greeting TEXT NOT NULL,
@@ -72,6 +69,8 @@ class PostgresWhatsAppStateStore:
                 );
                 """
             )
+
+            await connection.execute(PERSONA_SCHEMA)
 
     @property
     def _connection_pool(self) -> asyncpg.Pool:
@@ -196,17 +195,22 @@ class PostgresWhatsAppStateStore:
                     [(agent_name, capability) for capability in unique],
                 )
 
-    async def persona_for(self, agent_name: str) -> str:
-        value = await self._connection_pool.fetchval(
-            "SELECT persona FROM whatsapp_agent_personas WHERE agent_name=$1", agent_name,
+    async def persona_for(self, agent_name: str) -> tuple[str, str | None]:
+        row = await self._connection_pool.fetchrow(
+            "SELECT persona, core FROM whatsapp_agent_personas "
+            "WHERE agent_name=$1 AND owner_id IS NOT DISTINCT FROM $2",
+            agent_name, self._owner_id,
         )
-        return str(value) if value else DEFAULT_PERSONA
+        return (row["persona"], row["core"]) if row else (DEFAULT_PERSONA, None)
 
     async def set_persona(self, agent_name: str, persona: str) -> None:
         await self._connection_pool.execute(
-            "INSERT INTO whatsapp_agent_personas(agent_name, persona) VALUES($1,$2) "
-            "ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, updated_at=now()",
-            agent_name, persona,
+            "INSERT INTO whatsapp_agent_personas(agent_name, persona, owner_id) VALUES($1,$2,$3) "
+            "ON CONFLICT(agent_name) DO UPDATE SET persona=EXCLUDED.persona, "
+            "core=CASE WHEN whatsapp_agent_personas.persona=EXCLUDED.persona "
+            "THEN whatsapp_agent_personas.core END, updated_at=now() "
+            "WHERE whatsapp_agent_personas.owner_id IS NOT DISTINCT FROM EXCLUDED.owner_id",
+            agent_name, persona, self._owner_id,
         )
 
     async def greeting_for(self, agent_name: str) -> str:

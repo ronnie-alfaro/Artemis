@@ -10,8 +10,6 @@ type Settings = Record<string, Value | Record<string, Policy>> & { components: R
 type Revision = { revision: number; updated_at: string };
 type Configuration = { config: Partial<Settings>; defaults: Settings; revisions: Revision[];
   providers: Record<string, string>; agents: Record<string, string>; internal_auth_configured: boolean; bridge_enabled: boolean };
-type Profile = { core: string; extended: string; original: string; suggestion: string; version: string;
-  versions: { version: string; revision: string; persona_type: string; text: string; updated_at: string }[] };
 type Section = { name: string; source: string; tokens: number; reason: string; priority: number };
 type Preview = { sections: Section[]; estimated_tokens: number; input_budget: number; baseline_tokens: number;
   capabilities: string[]; prompt: string; runtime_enabled: boolean; persona_revision: string };
@@ -144,7 +142,6 @@ export function ContextBuilder() {
   const [settings, setSettings] = useState<Partial<Settings>>({});
   const [channel, setChannel] = useState("whatsapp");
   const [provider, setProvider] = useState("codex");
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [conversations, setConversations] = useState<{ conversation: string }[]>([]);
   const [conversation, setConversation] = useState("");
   const [message, setMessage] = useState("");
@@ -172,9 +169,8 @@ export function ContextBuilder() {
   useEffect(() => {
     if (!config?.agents[channel]) return;
     let active = true;
-    void Promise.all([request<Profile>("/persona/" + channel),
-      request<{ conversation: string }[]>("/conversations/" + channel)]).then(([next, list]) => {
-      if (active) { setProfile(next); setConversations(list); setConversation(""); }
+    void request<{ conversation: string }[]>("/conversations/" + channel).then(list => {
+      if (active) setConversations(list);
     }).catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [channel, config?.agents[channel]]);
@@ -244,43 +240,23 @@ export function ContextBuilder() {
             await request("/settings/restore" + query, { revision: item.revision }); await load(query); setNotice("Revisión restaurada.");
           })}>Restaurar</button></p>)}</details>
       </form>
-      <section className="panel context-panel">
-        <h2>PERSONA</h2>
-        <label>Agente <select value={channel} onChange={event => { setProfile(null); setPreview(null); setChannel(event.target.value); }}>
-          {!config.agents[channel] && <option value={channel}>Selecciona un agente</option>}
-          {Object.entries(config.agents).map(([key, label]) => <option key={key} value={key}>{key} · {label}</option>)}</select></label>
-        {profile && <><p>Versión activa · <code>{profile.version}</code></p>
-          <label>Core · {Math.ceil(new TextEncoder().encode(profile.core).length / 3)} tokens estimados
-            <textarea rows={4} value={profile.core} onChange={event => setProfile({ ...profile, core: event.target.value })}/></label>
-          <label>Extended · {Math.ceil(new TextEncoder().encode(profile.extended).length / 3)} tokens estimados
-            <textarea rows={8} value={profile.extended} onChange={event => setProfile({ ...profile, extended: event.target.value })}/></label>
-          <button onClick={() => void run(async () => {
-            const next = await request<{ core: string }>("/persona/propose", { extended: profile.extended });
-            setProfile({ ...profile, core: next.core });
-          })}>Proponer Core</button>
-          <button className="primary" onClick={() => void run(async () => {
-            await request("/persona/" + channel, { core: profile.core, extended: profile.extended }, "PUT");
-            setProfile(await request<Profile>("/persona/" + channel)); setNotice("PERSONA guardada.");
-          })}>Guardar PERSONA</button>
-          <details><summary>Vista previa y versiones anteriores</summary><pre>{profile.core}</pre>
-            {profile.versions.map(version => <p key={version.version}>{version.persona_type} · {new Date(version.updated_at).toLocaleString()} <button onClick={() => {
-              const extended = profile.versions.find(item => item.revision === version.revision && item.persona_type === "extended");
-              const core = profile.versions.find(item => item.revision === version.revision && item.persona_type === "core");
-              setProfile({ ...profile, core: core?.text ?? profile.core, extended: extended?.text ?? profile.extended });
-            }}>Cargar en el editor</button></p>)}</details>
-        </>}
-      </section>
       <form className="panel context-panel" onSubmit={event => { event.preventDefault(); void run(async () => {
         setPreview(await request<Preview>("/simulate", { channel, provider, message, conversation: conversation || null }));
       }); }}>
         <h2>Simulador</h2>
+        <label>Agente <select value={channel} onChange={event => {
+          setPreview(null); setConversations([]); setConversation(""); setChannel(event.target.value);
+        }}>
+          {!config.agents[channel] && <option value={channel}>Selecciona un agente</option>}
+          {Object.entries(config.agents).map(([key, label]) => <option key={key} value={key}>{key} · {label}</option>)}
+        </select></label>
         <label>Proveedor <select value={provider} onChange={event => setProvider(event.target.value)}>
           {Object.entries(config.providers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>Conversación <select value={conversation} onChange={event => setConversation(event.target.value)}>
           <option value="">Nueva conversación</option>
           {conversations.map(item => <option key={item.conversation}>{item.conversation}</option>)}</select></label>
         <label>Mensaje de prueba <textarea required value={message} onChange={event => setMessage(event.target.value)}/></label>
-        <button className="primary" disabled={!config.internal_auth_configured || !profile}>Simular contexto</button>
+        <button className="primary" disabled={!config.internal_auth_configured || !config.agents[channel]}>Simular contexto</button>
         {preview && <><p>{preview.estimated_tokens} / {preview.input_budget} tokens estimados · Base estimada {preview.baseline_tokens}</p>
           <p>PERSONA {preview.persona_revision} · {preview.runtime_enabled ? "Optimización activa" : "Simulación con optimización desactivada en runtime"}</p>
           <p>Capacidades candidatas · {preview.capabilities.join(", ") || "Ninguna"}</p>

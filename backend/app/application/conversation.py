@@ -102,6 +102,7 @@ class ConversationAgent:
                     message.conversation_id, {
                         "text": message.content,
                         "image_context": message.image_context,
+                        "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
                         "greeting": message.channel.assistant_greeting or "",
                         "skills": await self.catalog_for(message, [

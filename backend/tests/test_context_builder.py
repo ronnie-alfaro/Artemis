@@ -1,12 +1,15 @@
 from uuid import uuid4
 
+import chromadb
 import pytest
+from chromadb.config import Settings
 from pydantic import ValidationError
 from test_memory import Encoder
 
-from app.application.context_builder import ContextSource, propose_core, redact
+from app.application.context_builder import ContextSource, digest, propose_core, redact
 from app.domain.context_builder import merge_settings
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.persona_migration import matching_cores
 
 
 def test_overrides_cannot_remove_protected_sections():
@@ -19,33 +22,30 @@ def test_overrides_cannot_remove_protected_sections():
         merge_settings({"budget": 1024})
 
 
-@pytest.mark.asyncio
-async def test_migration_preserves_original_and_is_scoped(tmp_path):
+def test_legacy_core_is_scoped_and_collection_is_retired(tmp_path):
     memory = MemoryManager(str(tmp_path), encoder=Encoder())
-    source = ContextSource(None, memory)
     original = "Soy Artemis. Respondo en español. " + ("Ejemplos narrativos. " * 80)
     core = propose_core(original)
-    revision = await source.save_persona("whatsapp:primary", original, original, core)
-    assert await source.persona("whatsapp:primary", original, 150) == (core, original, revision)
-    versions = await source.versions("whatsapp:primary")
-    assert any(item["text"] == original and item["source"] == "original" for item in versions)
-    assert await source.versions("telegram:primary") == []
-    assert memory.browse("agent_persona")["total"] == 3
     assert "Soy Artemis" in core and "español" in core
-
-
-@pytest.mark.asyncio
-async def test_chroma_failure_falls_back_to_this_channels_persona(tmp_path, monkeypatch):
-    memory = MemoryManager(str(tmp_path), encoder=Encoder())
-    source = ContextSource(None, memory)
-
-    def unavailable(_):
-        raise OSError("offline")
-
-    monkeypatch.setattr(memory, "persona_versions", unavailable)
-    core, extended, origin = await source.persona("telegram:primary", "Soy Artemisa.", 150)
-    assert core == extended == "Soy Artemisa."
-    assert origin == "channel-fallback"
+    client = chromadb.PersistentClient(
+        path=str(tmp_path), settings=Settings(anonymized_telemetry=False),
+    )
+    legacy = client.create_collection("agent_persona", embedding_function=None)
+    scope = {
+        "agent_id": "whatsapp:primary", "source_hash": digest(original),
+        "revision": "one", "updated_at": "2026-10-01T00:00:00",
+    }
+    legacy.add(
+        ids=["core", "extended"],
+        documents=[core, original],
+        metadatas=[{**scope, "persona_type": kind} for kind in ("core", "extended")],
+        embeddings=[[1.0, 0.0], [1.0, 0.0]],
+    )
+    assert matching_cores(memory) == {("whatsapp:primary", digest(original)): core}
+    memory.retire_legacy_personas()
+    memory.retire_legacy_personas()
+    assert matching_cores(memory) == {}
+    assert "agent_persona" not in {item.name for item in client.list_collections()}
 
 
 @pytest.mark.asyncio
@@ -77,13 +77,13 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     store = AsyncMock()
     store.history.return_value = ([], None, False)
     source = ContextSource(store, None)
-    monkeypatch.setattr(source, "persona", AsyncMock(return_value=("Core", "", "revision")))
     monkeypatch.setattr(source, "memories", AsyncMock(return_value=[]))
     skills = [
         {"capability": name} for name in ("karakeep.bookmarks", "tmdb.catalog", "curiosity.api")
     ]
     context = {
-        "persona": "Core", "greeting": "", "message": "Busca en Karakeep",
+        "persona": "Texto completo", "persona_core": "Core", "greeting": "",
+        "message": "Busca en Karakeep",
         "image_context": "", "skills": skills, "observations": [], "actions_remaining": 4,
     }
     payload, _, _ = await source.prepare(
@@ -93,6 +93,8 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     )
 
     assert payload["settings"]["codex"]["dynamic_tools"] is True
+    assert payload["core"] == "Core"
+    assert payload["extended"] == "Texto completo"
     assert payload["skills"] == skills
     assert all(skill["capability"] in payload["instructions"] for skill in skills)
     assert merge_settings({"enabled": True}).runtime()["dynamic_tools"] is False

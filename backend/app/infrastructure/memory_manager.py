@@ -7,7 +7,7 @@ from threading import RLock
 from typing import Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-COLLECTIONS = ("agent_persona", "agent_memory", "agent_relations")
+COLLECTIONS = ("agent_memory", "agent_relations")
 # Keep the former transcript collection offline so the reset is reversible.
 _STORAGE_NAMES = {"agent_memory": "artemis_selected_memories"}
 _IMAGE_COLLECTION = "artemis_image_context"
@@ -45,6 +45,25 @@ class MemoryManager:
                     embedding_function=None, metadata={"hnsw:space": "cosine"},
                 )
         return self._collections[name]
+
+    def legacy_personas(self) -> list[dict[str, Any]]:
+        with self._lock:
+            self._collection("agent_memory")
+            if not any(item.name == "agent_persona" for item in self._client.list_collections()):
+                return []
+            legacy = self._client.get_collection("agent_persona").get(
+                include=["documents", "metadatas"],
+            )
+            return [
+                {**(metadata or {}), "text": document}
+                for document, metadata in zip(legacy["documents"], legacy["metadatas"], strict=True)
+            ]
+
+    def retire_legacy_personas(self) -> None:
+        with self._lock:
+            self._collection("agent_memory")
+            if any(item.name == "agent_persona" for item in self._client.list_collections()):
+                self._client.delete_collection("agent_persona")
 
     def _embed(self, text: str) -> Any:
         if self._encoder is None:
@@ -155,24 +174,6 @@ class MemoryManager:
             return [{"image_id": meta["image_id"], "distance": distance}
                     for meta, distance in zip(result["metadatas"][0], result["distances"][0],
                                               strict=True)]
-
-    def persona_versions(self, agent_id: str) -> list[dict[str, Any]]:
-        with self._lock:
-            target = self._collection("agent_persona")
-            result = target.get(where={"agent_id": agent_id}, include=["documents", "metadatas"])
-        return [
-            {**metadata, "text": document}
-            for document, metadata in zip(result["documents"], result["metadatas"], strict=True)
-        ]
-
-    def save_persona_version(self, agent_id: str, text: str, metadata: dict[str, Any]) -> None:
-        self._validate(agent_id, text)
-        key = str(uuid5(NAMESPACE_URL, f"persona:{agent_id}:{metadata['version']}"))
-        with self._lock:
-            target = self._collection("agent_persona")
-            if not target.get(ids=[key], include=[])["ids"]:
-                target.add(ids=[key], documents=[text], embeddings=self._embed(text),
-                           metadatas=[{**metadata, "agent": agent_id, "agent_id": agent_id}])
 
     def context_memories(self, agent: str, channel: str, conversation: str,
                          text: str, limit: int) -> list[dict[str, Any]]:

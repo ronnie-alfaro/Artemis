@@ -3,6 +3,7 @@ import { ChannelConfiguration } from "./ChannelConfiguration";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Agents, type AgentChannel } from "./Agents";
+import { Persona } from "./Persona";
 import { Skills } from "./Skills";
 import { ContextBuilder } from "./ContextBuilder";
 import { Brain } from "./Brain";
@@ -17,7 +18,7 @@ import "./styles.css";
 import "./skills.css";
 import "./pixel/theme.css";
 
-type View = "Overview" | "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus";
+type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel };
 type Preferences = { theme: "dark" | "light"; motion: "full" | "reduced"; density: "comfortable" | "compact" };
@@ -25,10 +26,11 @@ type NavigationItem = { id: View; label: string; icon: IconName; path: string; d
 const navigation: NavigationItem[] = [
   { id: "Overview", label: "Inicio", icon: "home", path: "inicio", description: "Tus herramientas, de un vistazo" },
   { id: "Agents", label: "Agentes", icon: "agents", path: "agentes", description: "Conversaciones y habilidades asignadas" },
+  { id: "Persona", label: "PERSONA", icon: "agents", path: "persona", description: "Personalidad de tus agentes" },
   { id: "Skills", label: "Habilidades", icon: "skills", path: "habilidades", description: "Seerr, Karakeep, Usenet, Codex y Antigravity" },
   { id: "Tools", label: "Herramientas", icon: "tools", path: "herramientas", description: "Notificaciones, webhooks y recordatorios" },
   { id: "Brain", label: "Cerebro", icon: "brain", path: "cerebro", description: "Memoria vectorial, herramientas nativas y minions" },
-  { id: "ContextBuilder", label: "Context Builder", icon: "brain", path: "context-builder", description: "Presupuestos, PERSONA y simulación del contexto" },
+  { id: "ContextBuilder", label: "Context Builder", icon: "brain", path: "context-builder", description: "Presupuestos y simulación del contexto" },
   { id: "Channels", label: "Canales", icon: "channels", path: "canales", description: "Tus conexiones con WhatsApp y Telegram" },
   { id: "Settings", label: "Ajustes", icon: "settings", path: "ajustes", description: "Haz que este espacio sea tuyo" },
 ];
@@ -37,7 +39,7 @@ const olympusUsers: NavigationItem = {
 };
 
 const userNavigation = navigation.filter(item =>
-  ["Overview", "Agents", "Channels", "Tools", "Settings"].includes(item.id),
+  ["Overview", "Agents", "Persona", "Channels", "Tools", "Settings"].includes(item.id),
 ).map(item => item.id === "Channels" ? { ...item, label: "Conexiones" }
   : item.id === "Tools" ? { ...item, label: "Recordatorios" } : item);
 const adminNavigation = [
@@ -237,6 +239,7 @@ export function App() {
       <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}
         activeTool={route.tool ?? (accountLogin ? "reminders" : "notifications")}
         onSelectTool={tool => navigate("Tools", tool)}/>,
+    Persona: <Persona/>,
     Brain: <Brain/>,
     ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <Settings preferences={preferences} onChange={setPreferences}/>,

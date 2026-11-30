@@ -55,6 +55,7 @@ class Channel(BaseModel):
     version: str = "v1"
     allowed_capabilities: list[str] = Field(default_factory=list)
     assistant_greeting: str | None = Field(default=None, max_length=1024)
+    assistant_persona_core: str | None = Field(default=None, max_length=2000)
     assistant_persona: str | None = Field(default=None, max_length=8000)
     natural_conversation: bool = False
     agent_name: str | None = None

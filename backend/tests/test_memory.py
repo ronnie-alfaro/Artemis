@@ -74,7 +74,8 @@ def test_admin_browse_vectors_pagination_and_scope(tmp_path):
     assert scoped["total"] == 1
     assert scoped["items"][0]["text"] == "dog"
     assert manager.browse("agent_memory", offset=2)["items"] == []
-    assert manager.browse("agent_persona")["total"] == 0
+    with pytest.raises(ValueError):
+        manager.browse("agent_persona")
 
 
 def test_memory_routes_validation_and_unavailable(tmp_path, monkeypatch):

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -16,6 +16,7 @@ class TurnPayload(TypedDict):
     text: str
     image_context: str
     persona: str
+    persona_core: NotRequired[str | None]
     greeting: str
     skills: list[dict[str, str]]
     approval_ids: list[str]
@@ -131,7 +132,8 @@ class BridgeStore:
         await self.pool.execute("""
             WITH completed AS (
                 UPDATE bridge_turns SET phase='done', reply=$3, provider=$4,
-                    payload=payload - 'image_context' - 'approval_ids' - 'skills' - 'persona',
+                    payload=payload - ARRAY['image_context', 'approval_ids', 'skills',
+                                            'persona', 'persona_core'],
                     observations='[]'::jsonb, context_results=$5::jsonb,
                     decision=NULL, lease=NULL, lease_until=NULL
                 WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id

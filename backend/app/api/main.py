@@ -44,6 +44,7 @@ from app.api.operator_auth import (
     install_operator_auth,
     operator_auth_lifespan,
     require_api_auth,
+    require_persona_owner,
     session_identity,
 )
 from app.api.reminders import install_reminder_routes
@@ -107,6 +108,8 @@ from app.domain.seerr import (
 from app.domain.skills import MEMORY_CAPABILITY, TERRAQUAKE_CAPABILITY, TMDB_CAPABILITY
 from app.domain.usenet import UsenetClient, UsenetClientError
 from app.domain.whatsapp import (
+    AgentPersona,
+    PersonaUpdate,
     WhatsAppAgentProfile,
     WhatsAppAgentProfileUpdate,
     WhatsAppChannelStatus,
@@ -123,6 +126,7 @@ from app.infrastructure.karakeep_config import PostgresKarakeepConfigurationStor
 from app.infrastructure.karakeep_http import HttpKarakeepClient
 from app.infrastructure.karakeep_unconfigured import UnconfiguredKarakeepClient
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.persona_migration import migrate_personas
 from app.infrastructure.reminders import PostgresReminderStore
 from app.infrastructure.seerr_config import PostgresSeerrConfigurationStore
 from app.infrastructure.seerr_http import HttpSeerrClient
@@ -376,6 +380,9 @@ def create_app() -> FastAPI:
                 database_url, encryption_key,
             )
 
+        owner = await migrate_personas(database_url, MemoryManager()) if database_url else None
+        app.state.persona_owner = owner
+
         images = (ImageIngestion(orchestrator.interaction_memory.memory)
                   if orchestrator.interaction_memory else None)
         if images:
@@ -390,7 +397,8 @@ def create_app() -> FastAPI:
             client = (HttpTelegramClient(settings, set(connection.allowed_user_ids))
                       if provider == "telegram" else HttpWhatsAppClient(settings))
             return WhatsAppAgentRuntime(
-                settings, client, PostgresWhatsAppStateStore(database_url), orchestrator.handle,
+                settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
+                orchestrator.handle,
                 channel_name=provider, images=images,
                 allowed_recipient_ids=(
                     frozenset(str(value) for value in connection.allowed_user_ids)
@@ -965,7 +973,6 @@ def create_app() -> FastAPI:
         runtime = configured_whatsapp_runtime_for(agent_name)
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.put("/api/v1/agents/whatsapp/{agent_name}/profile", response_model=WhatsAppAgentProfile)
@@ -973,17 +980,12 @@ def create_app() -> FastAPI:
         agent_name: str, payload: WhatsAppAgentProfileUpdate
     ) -> WhatsAppAgentProfile:
         runtime = configured_whatsapp_runtime_for(agent_name)
-        if payload.persona is not None and not payload.persona.strip():
-            raise HTTPException(422, "La PERSONA no puede estar vacía.")
         if payload.greeting is not None:
             if not payload.greeting.strip():
                 raise HTTPException(422, "El saludo no puede estar vacío.")
             await runtime.set_greeting(payload.greeting.strip())
-        if payload.persona is not None:
-            await runtime.set_persona(payload.persona.strip())
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.get("/api/v1/agents/telegram/{agent_name}/skills", response_model=WhatsAppSkillBinding)
@@ -1021,7 +1023,6 @@ def create_app() -> FastAPI:
         runtime = configured_telegram_runtime_for(agent_name)
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.put("/api/v1/agents/telegram/{agent_name}/profile", response_model=WhatsAppAgentProfile)
@@ -1029,18 +1030,39 @@ def create_app() -> FastAPI:
         agent_name: str, payload: WhatsAppAgentProfileUpdate
     ) -> WhatsAppAgentProfile:
         runtime = configured_telegram_runtime_for(agent_name)
-        if payload.persona is not None and not payload.persona.strip():
-            raise HTTPException(422, "La PERSONA no puede estar vacía.")
         if payload.greeting is not None:
             if not payload.greeting.strip():
                 raise HTTPException(422, "El saludo no puede estar vacío.")
             await runtime.set_greeting(payload.greeting.strip())
-        if payload.persona is not None:
-            await runtime.set_persona(payload.persona.strip())
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
+
+    @app.get("/api/v1/persona/{provider}", response_model=AgentPersona)
+    async def agent_persona(provider: Provider, request: Request) -> AgentPersona:
+        require_persona_owner(request)
+        status = getattr(app.state, provider).status()
+        if not status.agent_name:
+            raise HTTPException(404, "Agente sin configurar.")
+        runtime = persona_runtime(provider, status.agent_name)
+        return AgentPersona(agent_name=status.agent_name, persona=await runtime.persona())
+
+    def persona_runtime(provider: Provider, agent_name: str) -> WhatsAppAgentRuntime:
+        lookup = (configured_whatsapp_runtime_for if provider == "whatsapp"
+                  else configured_telegram_runtime_for)
+        return lookup(agent_name)
+
+    @app.put("/api/v1/persona/{provider}/{agent_name}", response_model=AgentPersona)
+    async def update_agent_persona(
+        provider: Provider, agent_name: str, payload: PersonaUpdate, request: Request,
+    ) -> AgentPersona:
+        require_persona_owner(request)
+        runtime = persona_runtime(provider, agent_name)
+        persona = payload.persona.strip()
+        if not persona:
+            raise HTTPException(422, "La PERSONA no puede estar vacía.")
+        await runtime.set_persona(persona)
+        return AgentPersona(agent_name=agent_name, persona=await runtime.persona())
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:
