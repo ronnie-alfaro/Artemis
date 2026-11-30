@@ -6,12 +6,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.api.operator_auth import require_persona_owner
-from app.application.channels import ChannelController
+from app.application.agent_channels import AgentChannels
 from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
-from app.domain.channels import Provider
+from app.domain.channels import ChannelConnection, Provider
 from app.domain.whatsapp import AgentPersona, PersonaUpdate
 from app.infrastructure.agent_directory import PostgresAgentDirectory
 
@@ -26,6 +26,11 @@ class AgentSkills(BaseModel):
 
 class ChannelAssignment(BaseModel):
     connection_name: str = Field(min_length=1, max_length=64)
+
+
+class ChannelCredentials(BaseModel):
+    token: SecretStr
+    allowed_user_ids: list[int] = Field(default_factory=list)
 
 
 def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], list[str]]) -> None:
@@ -53,8 +58,9 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
     async def list_agents(request: Request) -> dict:
         store = directory(request)
         connections = []
-        for provider in ("whatsapp", "telegram"):
-            controller: ChannelController = getattr(request.app.state, provider)
+        registry: AgentChannels = request.app.state.agent_channels
+        for controller in registry.controllers():
+            provider = controller.provider
             connection = controller.connection
             if connection:
                 identifier = await store.resolve(provider, connection.agent_name)
@@ -92,13 +98,30 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         request: Request, agent_id: UUID, provider: Provider, payload: ChannelAssignment,
     ) -> Response:
         store = await owned(request, agent_id)
-        controller: ChannelController = getattr(request.app.state, provider)
-        connection = controller.connection
-        if connection is None or connection.agent_name != payload.connection_name:
+        registry: AgentChannels = request.app.state.agent_channels
+        controller = registry.find(provider, payload.connection_name)
+        if controller is None:
             raise HTTPException(409, "La conexión cambió. Actualiza el directorio.")
-        await store.resolve(provider, connection.agent_name)
-        await store.assign(provider, connection.agent_name, agent_id)
+        await store.resolve(provider, payload.connection_name)
+        await store.assign(provider, payload.connection_name, agent_id)
         return Response(status_code=204)
+
+    @app.post("/api/v1/agent-directory/{agent_id}/channels/{provider}", status_code=201)
+    async def create_channel(
+        request: Request, agent_id: UUID, provider: Provider, payload: ChannelCredentials,
+    ) -> dict:
+        await owned(request, agent_id)
+        registry: AgentChannels = request.app.state.agent_channels
+        settings = ChannelConnection(token=payload.token, allowed_user_ids=payload.allowed_user_ids)
+        try:
+            controller = await registry.create(agent_id, provider, settings)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(503, "No se pudo activar o guardar la conexión cifrada.") from error
+        return {"provider": provider, "connection_name": settings.agent_name,
+                "agent_id": str(agent_id), "enabled": settings.enabled,
+                "running": controller.status().running}
 
     @app.get("/api/v1/agent-directory/{agent_id}/persona", response_model=AgentPersona)
     async def get_persona(request: Request, agent_id: UUID) -> AgentPersona:

@@ -17,9 +17,10 @@ agente. Los trabajos ya en cola mantienen la PERSONA que recibieron y cada canal
 conserva su historial de conversaciones.
 
 Puedes crear un agente por nombre y configurar su PERSONA y habilidades antes de
-asignarle un canal. En **Agentes → Canales** puedes asignarle una conexión
-existente. La instalación mantiene una conexión por proveedor. Las credenciales y
-los usuarios autorizados se gestionan en **Conexiones**. Las conexiones existentes
+asignarle un canal. En **Agentes → Canales → Agregar canal** puedes crear una nueva
+conexión para ese agente con su propia API key de WhatsApp o con el token del bot
+y los IDs autorizados de Telegram. También puedes asignar una conexión existente.
+Las conexiones principales siguen disponibles en **Conexiones**. Las conexiones existentes
 se incorporan con sus perfiles y habilidades actuales. Si quieres que dos
 conexiones compartan perfil, asígnalas al mismo agente.
 

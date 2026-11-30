@@ -22,3 +22,17 @@
 }
 .managed-channels article small { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .managed-channels > .text-button { margin-top: 14px; }
+.managed-channel-wizard header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.managed-channel-wizard p { margin-top: 12px; }
+.managed-channel-wizard label {
+  display: grid;
+  gap: 6px;
+  max-width: 32rem;
+  margin-top: 14px;
+}
+.managed-channels > button, .managed-channels > details { margin-top: 12px; }

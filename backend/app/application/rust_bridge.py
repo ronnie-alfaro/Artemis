@@ -104,12 +104,14 @@ class RustBridge:
         *,
         allowed_urls: tuple[str, ...] = (),
         initially_enabled: bool = False,
+        runtime_for: Callable[[str, str | None], WhatsAppAgentRuntime | None] | None = None,
     ) -> None:
         self.store = store
         self.default_settings = BridgeSettings(initially_enabled, url)
         self.allowed_urls = (url, *allowed_urls)
         self.client = httpx.AsyncClient(timeout=415, trust_env=False)
         self.controllers = controllers
+        self.runtime_for = runtime_for
         self.handle = handle
         self.pending_approvals = pending_approvals
         self.context_token = os.getenv("ARTEMIS_CONTEXT_TOKEN", "")
@@ -170,6 +172,8 @@ class RustBridge:
             await asyncio.sleep(1)
 
     def runtime(self, row: asyncpg.Record) -> WhatsAppAgentRuntime | None:
+        if self.runtime_for:
+            return self.runtime_for(row["channel"], row["bot"])
         controller = self.controllers.get(row["channel"])
         runtime = controller.runtime if controller else None
         if runtime and runtime.status().agent_name == row["bot"]:

@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from app.application.antigravity import AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
+from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
 from app.domain.models import (
@@ -166,9 +167,11 @@ class ConversationSkillWorker:
         channel_for: Callable[[str], Any],
         handle: Callable[[IncomingMessage], Awaitable[ChatResponse]],
         approvals: ApprovalStore,
+        runtime_for: Callable[[str, str | None], WhatsAppAgentRuntime | None] | None = None,
     ) -> None:
         self.queue, self.channel_for, self.handle = queue, channel_for, handle
         self.approvals = approvals
+        self.runtime_for = runtime_for
         self.task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -187,7 +190,8 @@ class ConversationSkillWorker:
             if job.mode != "assistant" or job.status != "waiting_skill":
                 continue
             controller = self.channel_for(job.channel)
-            runtime = controller.runtime if controller else None
+            runtime = (self.runtime_for(job.channel, job.agent_name) if self.runtime_for
+                       else controller.runtime if controller else None)
             if (
                 runtime is None
                 or runtime.status().agent_name != job.agent_name

@@ -21,10 +21,12 @@ class ReminderChat:
         controllers: Mapping[str, ChannelController],
         queues: Mapping[str, AntigravityQueue | CodexQueue],
         dispatch: Callable[[IncomingMessage], Awaitable[ChatResponse]],
+        runtime_for: Callable[[str, str | None], WhatsAppAgentRuntime | None] | None = None,
     ) -> None:
         self.controllers = controllers
         self.queues = queues
         self.dispatch = dispatch
+        self.runtime_for = runtime_for
 
     def bind(self, service: ReminderService) -> None:
         service.chat_capabilities = self.capabilities
@@ -35,7 +37,8 @@ class ReminderChat:
 
     async def destination(self, scope: ReminderScope) -> tuple[WhatsAppAgentRuntime, str]:
         controller = self.controllers.get(scope.channel)
-        runtime = controller.runtime if controller else None
+        runtime = (self.runtime_for(scope.channel, scope.agent) if self.runtime_for
+                   else controller.runtime if controller else None)
         if runtime and runtime.status().agent_name == scope.agent:
             recipient = await runtime.recipient_for_conversation(scope.conversation)
             if recipient:

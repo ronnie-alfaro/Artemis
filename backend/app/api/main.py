@@ -54,6 +54,7 @@ from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
 from app.api.usenet import install_usenet_routes
 from app.api.webhooks import install_webhook_routes, is_webhook_ingest
+from app.application.agent_channels import AgentChannels
 from app.application.antigravity import AntigravityDeliveryWorker, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.channels import ChannelController
@@ -73,9 +74,9 @@ from app.application.orchestrator import (
 )
 from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
 from app.application.registry import AgentRegistry
+from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
-from app.application.reminder_chat import ReminderChat
 from app.application.skill_sessions import SkillSessionRouter
 from app.application.webhook_notifications import WebhookNotificationWorker
 from app.application.whatsapp import WhatsAppAgentRuntime
@@ -127,9 +128,9 @@ from app.domain.whatsapp import (
     WhatsAppSkillBinding,
     WhatsAppSkillSelection,
 )
+from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.approval_state import PostgresApprovalStore
 from app.infrastructure.channel_config import PostgresChannelConfigurationStore
-from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.curiosity import PostgresExplorationStore
@@ -174,8 +175,8 @@ def build_orchestrator(
     usenet_client: UsenetClient | None = None,
 ) -> Orchestrator:
     approvals = ApprovalStore()
-    tools = ToolRegistry(approvals)
     memory = MemoryManager()
+    tools = ToolRegistry(approvals)
     for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
@@ -219,17 +220,17 @@ def build_orchestrator(
         tools.register(AntigravityTool(antigravity_queue, create_tool), authorized_agents={
             *(agent.definition.name for agent in skill_agents), "control-plane",
         })
-    status_agent = StatusAgent(
-        {
     reminders = ReminderService(tools)
     reminders_agent = RemindersAgent(reminders)
     agents.register(reminders_agent)
+    status_agent = StatusAgent(
+        {
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+                reminders_agent,
             )
             for capability in agent.definition.capabilities
-                reminders_agent,
         }
     )
     agents.register(status_agent)
@@ -396,13 +397,13 @@ def create_app() -> FastAPI:
 
         owner = await migrate_personas(database_url, MemoryManager()) if database_url else None
         app.state.persona_owner = owner
-
-        images = (ImageIngestion(orchestrator.interaction_memory.memory)
-                  if orchestrator.interaction_memory else None)
         directory = PostgresAgentDirectory(database_url, owner) if database_url and owner else None
         if directory:
             await directory.start()
         app.state.agent_directory = directory
+
+        images = (ImageIngestion(orchestrator.interaction_memory.memory)
+                  if orchestrator.interaction_memory else None)
         if images:
             await images.start()
 
@@ -414,23 +415,23 @@ def create_app() -> FastAPI:
             settings = WhatsAppSettings(agent_name=connection.agent_name, token=connection.token)
             client = (HttpTelegramClient(settings, set(connection.allowed_user_ids))
                       if provider == "telegram" else HttpWhatsAppClient(settings))
-            return WhatsAppAgentRuntime(
-                settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
-                orchestrator.handle,
 
             async def profile_key() -> str:
                 assert directory is not None
                 return directory.key(await directory.resolve(provider, connection.agent_name))
 
+            return WhatsAppAgentRuntime(
+                settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
+                orchestrator.handle,
                 channel_name=provider, images=images,
                 allowed_recipient_ids=(
                     frozenset(str(value) for value in connection.allowed_user_ids)
                     if provider == "telegram" else None
                 ),
+                profile_key=profile_key if directory else None,
             )
 
         async def validate_telegram(connection: ChannelConnection) -> None:
-                profile_key=profile_key if directory else None,
             client = HttpTelegramClient(
                 WhatsAppSettings(agent_name=connection.agent_name, token=connection.token),
                 set(connection.allowed_user_ids),
@@ -471,11 +472,17 @@ def create_app() -> FastAPI:
             validate=validate_telegram,
         )
         app.state.whatsapp, app.state.telegram = runtime, telegram
+        agent_channels = AgentChannels(
+            {"whatsapp": runtime, "telegram": telegram}, directory, encryption_key,
+            channel_factory, validate_telegram,
+        )
+        app.state.agent_channels = agent_channels
         conversation_worker = ConversationSkillWorker(
             orchestrator.antigravity_queue,  # type: ignore[attr-defined]
             lambda channel: {"whatsapp": runtime, "telegram": telegram}.get(channel),
             orchestrator.handle,
             orchestrator.approvals,  # type: ignore[attr-defined]
+            runtime_for=agent_channels.runtime,
         )
         bridge_url = os.getenv("ARTEMIS_BRIDGE_URL", "").strip().rstrip("/")
         allowed_bridge_urls = tuple(dict.fromkeys(
@@ -498,6 +505,7 @@ def create_app() -> FastAPI:
                 orchestrator.handle,
                 orchestrator.approvals.pending_for_conversation,  # type: ignore[attr-defined]
                 allowed_urls=allowed_bridge_urls, initially_enabled=bool(bridge_url),
+                runtime_for=agent_channels.runtime,
             )
             conversation_agent.bridge_enabled = bridge.enabled
             if orchestrator.skill_sessions:
@@ -507,20 +515,21 @@ def create_app() -> FastAPI:
             await controller.start()
             if directory and controller.connection:
                 await directory.resolve(controller.provider, controller.connection.agent_name)
+        await agent_channels.start()
         if bridge:
             bridge.start()
         await conversation_worker.start()
         if orchestrator.interaction_memory:
             await orchestrator.interaction_memory.start()
-        telegram_deliveries = []
+        deliveries = []
         for queue, worker_type in (
             (orchestrator.codex_queue, CodexDeliveryWorker),  # type: ignore[attr-defined]
             (orchestrator.antigravity_queue, AntigravityDeliveryWorker),  # type: ignore[attr-defined]
         ):
             if queue.directory:
-                worker = worker_type(queue, telegram)
+                worker = worker_type(queue, agent_channels)
                 await worker.start()
-                telegram_deliveries.append(worker)
+                deliveries.append(worker)
 
         notifier: WebhookNotificationWorker | None = None
         app.state.webhook_notifier = None
@@ -550,24 +559,15 @@ def create_app() -> FastAPI:
             reminder_store = PostgresReminderStore(database_url)
             await reminder_store.start()
             reminder_service.store = reminder_store
-            reminder_worker = ReminderWorker(reminder_service)
-            await reminder_worker.start()
-        codex_delivery = None
             ReminderChat(
                 {"whatsapp": runtime, "telegram": telegram},
                 {"codex": orchestrator.codex_queue,  # type: ignore[attr-defined]
                  "antigravity": orchestrator.antigravity_queue},  # type: ignore[attr-defined]
                 orchestrator.handle,
+                runtime_for=agent_channels.runtime,
             ).bind(reminder_service)
-        if runtime and orchestrator.codex_queue.directory:  # type: ignore[attr-defined]
-            codex_delivery = CodexDeliveryWorker(orchestrator.codex_queue, runtime)  # type: ignore[attr-defined]
-            await codex_delivery.start()
-        antigravity_delivery = None
-        if runtime and orchestrator.antigravity_queue.directory:  # type: ignore[attr-defined]
-            antigravity_delivery = AntigravityDeliveryWorker(
-                orchestrator.antigravity_queue, runtime  # type: ignore[attr-defined]
-            )
-            await antigravity_delivery.start()
+            reminder_worker = ReminderWorker(reminder_service)
+            await reminder_worker.start()
         try:
             yield
         finally:
@@ -583,14 +583,10 @@ def create_app() -> FastAPI:
                 await images.stop()
             if orchestrator.interaction_memory:
                 await orchestrator.interaction_memory.stop()
-            for worker in telegram_deliveries:
+            for worker in deliveries:
                 await worker.stop()
             if telegram:
                 await telegram.stop()
-            if antigravity_delivery:
-                await antigravity_delivery.stop()
-            if codex_delivery:
-                await codex_delivery.stop()
             if reminder_worker:
                 await reminder_worker.stop()
             if reminder_store:
@@ -601,11 +597,12 @@ def create_app() -> FastAPI:
                 await channel_store.aclose()
             if runtime:
                 await runtime.stop()
+            await agent_channels.stop()
+            if directory:
+                await directory.aclose()
             if seerr_store:
                 await seerr_store.aclose()
             if karakeep_store:
-            if directory:
-                await directory.aclose()
                 await karakeep_store.aclose()
             if app.state.usenet_client:
                 await app.state.usenet_client.aclose()
@@ -710,7 +707,10 @@ def create_app() -> FastAPI:
     async def configuration_validation_error(
         request: Request, exc: RequestValidationError,
     ) -> Response:
-        if request.url.path.startswith("/api/v1/channels/"):
+        if request.url.path.startswith("/api/v1/channels/") or (
+            request.url.path.startswith("/api/v1/agent-directory/")
+            and "/channels/" in request.url.path
+        ):
             return JSONResponse(
                 status_code=422, content={"detail": "Configuración del canal inválida."},
             )
@@ -800,7 +800,7 @@ def create_app() -> FastAPI:
         if controller.store is None:
             raise HTTPException(503, "Configura el cifrado y PostgreSQL para guardar los canales.")
         try:
-            result = await controller.configure(payload)
+            result = await app.state.agent_channels.configure_default(controller, payload)
         except ValueError:
             raise HTTPException(422, "Revisa el token y los identificadores de usuarios.") from None
         except ConfigurationEncryptionError:
@@ -819,11 +819,11 @@ def create_app() -> FastAPI:
 
     def whatsapp_assignable_capabilities() -> list[str]:
         configured_capabilities = {
+            REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
-            REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             "seerr.media": app.state.seerr_configured,
             TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,
@@ -1189,8 +1189,8 @@ def create_app() -> FastAPI:
         await orchestrator.approvals.flush()  # type: ignore[attr-defined]
         return rejected  # type: ignore[no-any-return]
 
+    install_agent_directory(app, whatsapp_assignable_capabilities)
     return app
 
 
 app = create_app()
-    install_agent_directory(app, whatsapp_assignable_capabilities)

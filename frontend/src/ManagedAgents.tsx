@@ -24,6 +24,75 @@ function channelStatus(connection: ChannelBinding | undefined, bound: boolean, o
   return connection.running ? "Activo" : "Iniciando";
 }
 
+function ChannelWizard({ agent, close, onCreated }: {
+  agent: Agent;
+  close: () => void;
+  onCreated: (connection: ChannelBinding) => void;
+}) {
+  const [provider, setProvider] = useState<AgentChannel>();
+  const [token, setToken] = useState("");
+  const [users, setUsers] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function connect() {
+    if (!provider || busy || !token.trim()) return;
+    const ids = users.split(",").map(value => value.trim());
+    if (provider === "telegram" && ids.some(value => !/^[1-9]\d*$/.test(value)
+      || !Number.isSafeInteger(Number(value)))) {
+      setError("Ingresa IDs numéricos positivos separados por comas.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const response = await apiFetch(`${endpoint}/${agent.id}/channels/${provider}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: token.trim(),
+          ...(provider === "telegram" && { allowed_user_ids: ids.map(Number) }),
+        }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "No se pudo conectar el canal.");
+      }
+      onCreated(await response.json() as ChannelBinding);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo conectar el canal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="panel managed-channel-wizard" aria-label="Agregar canal">
+    <header><h3>Agregar canal a {agent.name}</h3><button onClick={close} disabled={busy}>Cerrar</button></header>
+    {!provider ? <>
+      <p>Paso 1 de 2 · Elige el canal</p>
+      <div className="agent-switch">
+        {providers.map(item => <button key={item} onClick={() => setProvider(item)}>{channelLabels[item]}</button>)}
+      </div>
+    </> : <form onSubmit={event => { event.preventDefault(); void connect(); }}>
+      <p>Paso 2 de 2 · Credenciales de {channelLabels[provider]}</p>
+      <label>{provider === "whatsapp" ? "API key del agente de WhatsApp" : "Token del bot de Telegram"}
+        <input type="password" autoComplete="new-password" required value={token} disabled={busy}
+          onChange={event => setToken(event.target.value)}/>
+      </label>
+      {provider === "telegram" && <label>IDs de usuarios autorizados
+        <input required value={users} disabled={busy} placeholder="IDs numéricos separados por comas"
+          onChange={event => setUsers(event.target.value)}/>
+      </label>}
+      {error && <p role="alert">{error}</p>}
+      <div className="agent-switch">
+        <button type="button" disabled={busy} onClick={() => {
+          setProvider(undefined); setToken(""); setUsers(""); setError("");
+        }}>Atrás</button>
+        <button className="primary" disabled={busy || !token.trim()}>{busy ? "Conectando…" : "Conectar canal"}</button>
+      </div>
+    </form>}
+  </section>;
+}
+
 export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent, onConnections }: {
   mode?: "agents" | "persona";
   agentId?: string;
@@ -37,6 +106,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [wizard, setWizard] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
   const [tab, setTab] = useState<"skills" | "channels">("skills");
@@ -65,6 +135,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
 
   function choose(id: string) {
     setFeedback(undefined);
+    setWizard(false);
     setLocalId(id);
     onSelectAgent?.(id);
   }
@@ -83,6 +154,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
       setDirectory(previous => previous && { ...previous, agents: [...previous.agents, agent] });
       choose(agent.id);
       setTab("channels");
+      setWizard(true);
       setName("");
       setFeedback({ message: `${agent.name} se creó correctamente.` });
       reload();
@@ -108,6 +180,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
       setDirectory(previous => previous && {
         ...previous,
         connections: previous.connections.map(item => item.provider === connection.provider
+          && item.connection_name === connection.connection_name
           ? { ...item, agent_id: selected.id } : item),
       });
       setFeedback({ message: `${channelLabels[connection.provider]} ahora usa ${selected.name}.` });
@@ -148,7 +221,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     {selected && directory && <>
       {mode === "agents" && <header className="managed-agent-heading">
         <h2>{selected.name}</h2>
-        {memberships.map(item => <StatusTag key={item.provider} tone={item.running ? "good" : "neutral"}>
+        {memberships.map(item => <StatusTag key={`${item.provider}:${item.connection_name}`} tone={item.running ? "good" : "neutral"}>
           {channelLabels[item.provider]}
         </StatusTag>)}
         {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
@@ -162,28 +235,42 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
       {mode === "persona" && <PersonaEditor key={selected.id}
         agentId={selected.id} label={selected.name} onSaved={reload}/>}
       {mode === "agents" && tab === "channels" && <>
+        {wizard && <ChannelWizard key={selected.id} agent={selected} close={() => setWizard(false)}
+          onCreated={connection => {
+            setDirectory(previous => previous && { ...previous, connections: [...previous.connections, connection] });
+            setWizard(false);
+            setFeedback({ message: `${channelLabels[connection.provider]} se conectó a ${selected.name}.` });
+            reload();
+          }}/>}
         <section className="panel managed-channels">
           <h3>Canales de {selected.name}</h3>
-          {providers.map(provider => {
-            const connection = directory.connections.find(item => item.provider === provider);
-            const bound = connection?.agent_id === selected.id;
-            const owner = directory.agents.find(agent => agent.id === connection?.agent_id);
-            return <article key={provider}>
-              <div><strong>{channelLabels[provider]}</strong>
-                <small>{connection && `${connection.connection_name} · `}{channelStatus(connection, bound, owner)}</small>
-              </div>
-              {connection && !bound && <button disabled={assigning} onClick={() => void assign(connection)}>
-                Usar {channelLabels[provider]} con {selected.name}
-              </button>}
-              {!connection && <button onClick={onConnections}>Configurar {channelLabels[provider]}</button>}
-            </article>;
-          })}
-          <button className="text-button" onClick={onConnections}>Gestionar conexiones</button>
+          {!wizard && <button className="primary" onClick={() => setWizard(true)}>Agregar canal</button>}
+          {memberships.map(item => <article key={`${item.provider}:${item.connection_name}`}>
+            <div><strong>{channelLabels[item.provider]}</strong>
+              <small>{item.connection_name} · {channelStatus(item, true)}</small>
+            </div>
+          </article>)}
+          <details>
+            <summary>Asignar una conexión existente</summary>
+            {directory.connections.filter(item => item.agent_id !== selected.id).map(item => {
+              const owner = directory.agents.find(agent => agent.id === item.agent_id);
+              return <article key={`${item.provider}:${item.connection_name}`}>
+                <div><strong>{channelLabels[item.provider]}</strong>
+                  <small>{item.connection_name} · {channelStatus(item, false, owner)}</small>
+                </div>
+                <button disabled={assigning} onClick={() => void assign(item)}>
+                  Usar {channelLabels[item.provider]} con {selected.name}
+                </button>
+              </article>;
+            })}
+          </details>
+          <button className="text-button" onClick={onConnections}>Gestionar conexiones principales</button>
         </section>
-        {memberships.filter(item => item.running).map(item => <section className="panel skill-binding" key={item.provider}>
-          <h3>{channelLabels[item.provider]}</h3>
+        {memberships.filter(item => item.running).map(item => <section className="panel skill-binding"
+          key={`${item.provider}:${item.connection_name}`}>
+          <h3>{channelLabels[item.provider]} · {item.connection_name}</h3>
           <ConversationBridgeConfiguration key={`${item.connection_name}:${bridgeRevision}`}
-            apiFetch={apiFetch} channel={item.provider}/>
+            apiFetch={apiFetch} channel={item.provider} bot={item.connection_name}/>
         </section>)}
         <ConversationBridgeSettings apiFetch={apiFetch} onSaved={() => setBridgeRevision(value => value + 1)}/>
       </>}

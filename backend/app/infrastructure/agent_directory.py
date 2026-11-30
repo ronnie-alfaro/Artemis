@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
 from uuid import UUID, uuid4
 
-from app.domain.channels import Provider
+from app.domain.channels import ChannelConnection, Provider
 from app.domain.whatsapp import DEFAULT_PERSONA
+from app.infrastructure.channel_config import read_channel_configuration
+from app.infrastructure.config_cipher import ConfigurationCipher
 from app.infrastructure.whatsapp_state import PostgresWhatsAppStateStore
 
 SCHEMA = """
@@ -21,6 +24,15 @@ CREATE TABLE IF NOT EXISTS artemis_agent_channels (
     agent_id UUID NOT NULL,
     PRIMARY KEY(owner_id, provider, connection_name),
     FOREIGN KEY(owner_id, agent_id) REFERENCES artemis_agents(owner_id, id)
+);
+CREATE TABLE IF NOT EXISTS artemis_agent_channel_credentials (
+    owner_id UUID NOT NULL,
+    provider TEXT NOT NULL,
+    connection_name TEXT NOT NULL,
+    encrypted_settings BYTEA NOT NULL,
+    PRIMARY KEY(owner_id, provider, connection_name),
+    FOREIGN KEY(owner_id, provider, connection_name)
+        REFERENCES artemis_agent_channels(owner_id, provider, connection_name) ON DELETE CASCADE
 );
 """
 
@@ -120,3 +132,53 @@ class PostgresAgentDirectory(PostgresWhatsAppStateStore):
             VALUES($1,$2,$3,$4) ON CONFLICT(owner_id, provider, connection_name)
             DO UPDATE SET agent_id=EXCLUDED.agent_id
         """, self.owner, provider, connection_name, agent_id)
+
+    def channel_purpose(self, provider: Provider, name: str) -> str:
+        return f"account:{self.owner}:agent-channel:{provider}:{name}"
+
+    async def saved_connections(
+        self, cipher: ConfigurationCipher,
+    ) -> list[tuple[Provider, ChannelConnection]]:
+        rows = await self._connection_pool.fetch("""
+            SELECT provider, connection_name, encrypted_settings
+            FROM artemis_agent_channel_credentials WHERE owner_id=$1
+        """, self.owner)
+        result = []
+        for row in rows:
+            provider, name = row["provider"], row["connection_name"]
+            plaintext = await cipher.decrypt(
+                bytes(row["encrypted_settings"]), self.channel_purpose(provider, name),
+            )
+            result.append((provider, read_channel_configuration(plaintext, provider)))
+        return result
+
+    async def create_connection(
+        self, agent_id: UUID, provider: Provider, settings: ChannelConnection,
+        cipher: ConfigurationCipher,
+    ) -> None:
+        name = settings.agent_name
+        payload = settings.model_dump(mode="json")
+        payload["token"] = settings.token.get_secret_value()
+        encrypted = await cipher.encrypt(
+            json.dumps(payload).encode(), self.channel_purpose(provider, name),
+        )
+        async with self._connection_pool.acquire() as connection, connection.transaction():
+            await connection.execute("SELECT pg_advisory_xact_lock(1949832105)")
+            await connection.execute("""
+                INSERT INTO artemis_agent_channels(owner_id, provider, connection_name, agent_id)
+                VALUES($1,$2,$3,$4)
+            """, self.owner, provider, name, agent_id)
+            await connection.execute("""
+                INSERT INTO artemis_agent_channel_credentials
+                    (owner_id, provider, connection_name, encrypted_settings)
+                VALUES($1,$2,$3,$4)
+            """, self.owner, provider, name, encrypted)
+
+    async def remove_created_connection(self, provider: Provider, name: str) -> None:
+        await self._connection_pool.execute("""
+            DELETE FROM artemis_agent_channels
+            WHERE owner_id=$1 AND provider=$2 AND connection_name=$3 AND EXISTS (
+                SELECT 1 FROM artemis_agent_channel_credentials
+                WHERE owner_id=$1 AND provider=$2 AND connection_name=$3
+            )
+        """, self.owner, provider, name)
