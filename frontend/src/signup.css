@@ -25,22 +25,8 @@
 }
 
 .signup-art {
-  display: flex;
-  align-items: end;
   align-self: stretch;
   min-height: 150px;
-}
-.signup-world {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 10px;
-  border: 1px solid var(--signup-gold);
-  background: var(--signup-ground);
-  color: var(--signup-gold);
-  font-family: var(--pixel-title, monospace);
-  font-size: 18px;
-  letter-spacing: .15em;
 }
 
 .signup-panel {
@@ -132,7 +118,6 @@
   .signup-art {
     min-height: clamp(140px, 31vw, 235px);
     margin-inline: -14px;
-    padding: 13px;
     background: var(--signup-ground) url("/images/artemis-olympus-signup-nes.webp") 22% 34% / cover no-repeat;
   }
   .signup-panel { margin-top: 5px; }

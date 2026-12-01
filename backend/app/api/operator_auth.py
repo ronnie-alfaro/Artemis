@@ -151,7 +151,7 @@ def install_operator_auth(app: FastAPI) -> None:
                 if any(ord(char) < 32 for char in text):
                     raise ValueError("control character")
         except (ValueError, RecursionError):
-            return auth_response({"detail": "Revisa los datos de tu personaje."}, 422)
+            return auth_response({"detail": "Revisa los datos de tu usuario."}, 422)
         result = await store.signup(
             payload.username, payload.display_name, payload.email.lower(),
             payload.country, payload.invitation,

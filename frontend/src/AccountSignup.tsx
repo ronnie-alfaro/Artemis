@@ -73,20 +73,18 @@ export function AccountSignup() {
   }
 
   return <main className="signup-screen">
-    <section className="signup-art" aria-label="Palacio de Zeus en el Olimpo">
-      <div className="signup-world"><Icon name="bolt" size={20}/><span>OLIMPO</span></div>
-    </section>
+    <div className="signup-art" aria-hidden="true"/>
     <section className="signup-panel" aria-labelledby="signup-title">
       <a className="signup-back" href="/">← Volver al inicio de sesión</a>
       {complete ? <div className="signup-complete">
         <span className="signup-emblem"><Icon name="check" size={30}/></span>
-        <h1 id="signup-title" ref={confirmation} tabIndex={-1}>Personaje creado</h1>
+        <h1 id="signup-title" ref={confirmation} tabIndex={-1}>Usuario creado</h1>
         <p>{name.trim()}, tu perfil <strong>{username}</strong> quedó pendiente de activación.</p>
         <a className="signup-action" href="/">Volver al inicio de sesión</a>
       </div> : <>
         <header className="signup-heading">
           <span className="signup-emblem"><Icon name="agents" size={28}/></span>
-          <div><h1 id="signup-title">Crea tu personaje</h1><p>Registra tu perfil para solicitar acceso a Artemis.</p></div>
+          <div><h1 id="signup-title">Crea tu usuario</h1><p>Registra tu perfil para solicitar acceso a Artemis.</p></div>
         </header>
         <form onSubmit={event => void submit(event)}>
           <div className="signup-fields">
@@ -115,7 +113,7 @@ export function AccountSignup() {
           </label>
           {error && <p className="signup-error" role="alert">{error}</p>}
           <button className="signup-action" disabled={busy || !name.trim() || !invitation.trim()}>
-            {busy ? "Registrando…" : "Crear personaje"}<Icon name="arrow" size={19}/>
+            {busy ? "Registrando…" : "Crear usuario"}<Icon name="arrow" size={19}/>
           </button>
         </form>
       </>}
