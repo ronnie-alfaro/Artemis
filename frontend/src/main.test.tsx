@@ -127,7 +127,7 @@ describe("Artemis en español", () => {
     expect(screen.queryByRole("textbox", { name: "Descripción del personaje" })).toBeNull();
   });
 
-  it("shows Seerr capabilities and keeps connection settings available", async () => {
+  it("shows Seerr capabilities and an ordered workflow", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Habilidades" }));
     const profile = await screen.findByRole("region", { name: "Seerr" });
@@ -135,9 +135,10 @@ describe("Artemis en español", () => {
     expect(within(profile).getByRole("heading", { name: "Solicitar título" })).toBeTruthy();
     expect(within(profile).getByText("Tu biblioteca en Seerr")).toBeTruthy();
     expect(within(profile).queryByText(/API|\/api\/|utiliza seerr|escribe/i)).toBeNull();
-    fireEvent.click(screen.getByText("Conexión al servicio"));
-    expect(screen.getByLabelText("URL de Seerr")).toBeDefined();
-    expect(screen.getByLabelText("Clave de acceso de Seerr")).toBeDefined();
+    const workflow = within(profile).getByRole("region", { name: "Pedir una película para tu biblioteca" });
+    expect(within(workflow).getAllByRole("heading", { level: 4 }).map(heading => heading.textContent))
+      .toEqual(["Eliges qué ver", "Artemis busca en Seerr", "Confirmas la solicitud"]);
+    expect(screen.queryByRole("heading", { name: "Ajustes de la habilidad" })).toBeNull();
   });
 
   it("preserves skill binding by drag and drop and only persists optional capabilities", async () => {

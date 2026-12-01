@@ -3,8 +3,7 @@
   align-items: start;
 }
 .skills-dashboard > .home-banner { grid-column: 1 / -1; }
-.skills-dashboard > .home-card:first-of-type { grid-row: 2 / span 2; }
-.skill-profile, .skill-admin { grid-column: 2; gap: 16px; }
+.skill-profile { grid-column: 2; gap: 20px; }
 
 .skill-picker {
   display: grid;
@@ -91,14 +90,7 @@
 .skill-capability-grid p { margin-top: 3px; color: var(--muted); font-size: 14px; }
 .skill-confirmation { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
 
-.skill-admin h2 { font-size: 19px; }
-.skill-admin details > :is(p, div) { margin-top: 8px; }
-.skill-admin details { min-width: 0; }
-.skill-admin > details + details { padding-top: 12px; border-top: 1px solid var(--home-line); }
-.skill-admin summary { cursor: pointer; font-weight: 700; }
-.skill-presentation { display: grid; gap: 10px; }
-.skill-presentation label, .skill-config label { display: grid; gap: 5px; }
-.skill-presentation > button { justify-self: start; }
+.skill-config label { display: grid; gap: 5px; }
 
 .skill-config {
   display: grid;
@@ -127,8 +119,7 @@
 
 @media (max-width: 900px) {
   .skills-dashboard { grid-template-columns: minmax(0, 1fr); }
-  .skills-dashboard > .home-card:first-of-type { grid-row: auto; }
-  .skill-profile, .skill-admin { grid-column: 1; }
+  .skill-profile { grid-column: 1; }
   .skill-picker {
     display: flex;
     overflow-x: auto;
@@ -140,4 +131,51 @@
     scroll-snap-align: start;
     border-color: var(--home-line);
   }
+}
+
+.skill-workflow {
+  display: grid;
+  gap: 12px;
+  padding-block: 4px 16px;
+  border-bottom: 1px solid var(--home-line);
+}
+.skill-workflow h3 { font-size: 19px; }
+.skill-workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.skill-workflow-steps li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--home-line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.skill-workflow-steps li:last-child {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--home-line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--home-card));
+}
+.skill-workflow-steps li:last-child .home-icon { color: var(--accent); }
+.skill-workflow-steps h4 { margin: 0; font-size: 15px; }
+.skill-workflow-steps p { margin-top: 4px; color: var(--muted); font-size: 14px; }
+.skill-workflow-arrow {
+  position: absolute;
+  top: 50%;
+  right: -19px;
+  transform: translateY(-50%);
+  color: var(--blue);
+}
+
+@media (max-width: 600px) {
+  .skill-workflow-steps { grid-template-columns: 1fr; gap: 18px; }
+  .skill-workflow-steps li { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .skill-workflow-arrow { top: auto; bottom: -18px; left: 24px; right: auto; transform: rotate(90deg); }
 }
