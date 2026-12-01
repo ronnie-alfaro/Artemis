@@ -152,13 +152,17 @@ async def test_bridge_routes_agent_proposal_to_memory_without_manual_approval(tm
         }),
     }
     observations = []
+    payload = {"text": quote, "image_context": "", "skills": [{"capability": MEMORY_CAPABILITY}]}
     try:
-        await bridge._skill(turn, {
-            "text": quote, "image_context": "", "skills": [{"capability": MEMORY_CAPABILITY}],
-        }, observations)
+        await bridge._skill(turn, payload, observations)
+        assert observations == [{"capability": MEMORY_CAPABILITY, "result": "Recuerdo en cola."}]
+        # Resume from the same shape persisted by the bridge between model decisions.
+        observations = json.loads(json.dumps(observations))
+        await bridge._skill(turn, payload, observations)
     finally:
         await bridge.client.aclose()
     bridge.interaction_memory.flush()
-    assert observations[0]["result"] == "Recuerdo en cola."
+    assert observations[-1]["result"] == "No se añadió un recuerdo automático."
+    assert store.checkpoint.await_count == 2
     assert quote in memory.recent_memories()[0]["text"]
     handler.assert_not_awaited()

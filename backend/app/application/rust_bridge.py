@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 BASIC = "El asistente está en modo básico. Escribe «ayuda» para ver los comandos disponibles."
 UNCERTAIN = "Una acción anterior quedó sin verificar. Comprueba su resultado antes de repetirla."
 _MEMORY_COMMAND = "recordar automáticamente "
+_MEMORY_QUEUED = "Recuerdo en cola."
+_MEMORY_SKIPPED = "No se añadió un recuerdo automático."
 
 INSTRUCTIONS = (
     "Eres el asistente de Artemis. Sigue la PERSONA para el tono. Devuelve solamente un objeto "
@@ -401,11 +403,13 @@ class RustBridge:
         allowed: list[str], command: str,
     ) -> str:
         recorder = self.interaction_memory
+        # Persisted observations contain the result, not the original command.
         if not recorder or payload["image_context"] or any(
-            item["capability"] == MEMORY_CAPABILITY and item["command"].startswith(_MEMORY_COMMAND)
+            item["capability"] == MEMORY_CAPABILITY
+            and item["result"] in {_MEMORY_QUEUED, _MEMORY_SKIPPED}
             for item in observations
         ):
-            return "No se añadió un recuerdo automático."
+            return _MEMORY_SKIPPED
         message = IncomingMessage(
             id=row["id"], conversation_id=row["conversation"], content=payload["text"],
             channel=Channel(name=row["channel"], agent_name=row["bot"],
@@ -417,7 +421,7 @@ class RustBridge:
         except OSError:
             logger.warning("No se pudo encolar el recuerdo automático")
             queued = False
-        return "Recuerdo en cola." if queued else "No se añadió un recuerdo automático."
+        return _MEMORY_QUEUED if queued else _MEMORY_SKIPPED
 
     def _confirmed(self, row: asyncpg.Record, payload: TurnPayload, capability: str) -> bool:
         if not _CONFIRM.fullmatch(payload["text"].strip()):
