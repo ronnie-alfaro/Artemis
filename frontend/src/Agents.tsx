@@ -1,7 +1,8 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
-import { List, PageHeader } from "./ui";
+import { Icon, List, PageHeader } from "./ui";
+import "./agent-skill-network.css";
 type Props = { apiFetch: (path: string, init?: RequestInit) => Promise<Response> };
 export type AgentChannel = "whatsapp" | "telegram";
 type WhatsAppChannelStatus = {
@@ -11,9 +12,27 @@ type WhatsAppChannelStatus = {
   last_error: string | null;
 };
 
-export function AgentSkillsEditor({ apiFetch, endpoint, available }: Props & {
+type SkillNode = { id: string; content: ReactNode };
+
+function SkillNetwork({ agentName, nodes }: { agentName: string; nodes: SkillNode[] }) {
+  const split = Math.ceil(nodes.length / 2);
+  const group = (items: SkillNode[], side: "left" | "right") => <ul className={`skill-network-branches ${side}`}>
+    {items.map(({ id, content }) => <li key={id}>{content}</li>)}
+  </ul>;
+  return <div className="skill-network" role="group" aria-label={`Habilidades de ${agentName}`}>
+    <div className="skill-network-hub">
+      <Icon name="agents" size={26}/>
+      <strong>{agentName}</strong>
+    </div>
+    {group(nodes.slice(0, split), "left")}
+    {nodes.length > split && group(nodes.slice(split), "right")}
+  </div>;
+}
+
+export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: Props & {
   endpoint: string;
   available?: string[];
+  agentName: string;
 }) {
   const [availableSkills, setAvailableSkills] = useState<string[]>([]);
   const [boundSkills, setBoundSkills] = useState<string[]>([]);
@@ -79,19 +98,23 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available }: Props & {
   return <section className="panel skill-binding">
     <div>
       <h3>Habilidades del agente</h3>
-      <p>Arrastra una habilidad o púlsala para cambiar su asignación. Los cambios se aplican en los canales del agente.</p>
+      <p>Pulsa una habilidad o arrástrala entre el mapa y las disponibles. Guarda los cambios para aplicarlos en los canales del agente.</p>
     </div>
-    <div className="binding-lanes">
-      <div className="binding-lane" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "available")}>
+    <div className="skill-network-editor">
+      <div className="skill-network-assigned" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "bound")}>
+        <strong>Asignadas al agente</strong>
+        <SkillNetwork agentName={agentName} nodes={[
+          { id: "assistant.status", content: <button disabled>Conversación natural</button> },
+          ...boundSkills.filter(skill => skill !== "assistant.status").map(skill => ({
+            id: skill,
+            content: <button disabled={savingSkills} draggable onClick={() => toggleSkill(skill)}
+              onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>,
+          })),
+        ]}/>
+      </div>
+      <div className="binding-lane skill-network-available" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "available")}>
         <strong>Habilidades disponibles</strong>
         {catalog.filter(skill => !boundSkills.includes(skill)).map(skill =>
-          <button disabled={!loaded || savingSkills} draggable key={skill} onClick={() => toggleSkill(skill)}
-            onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
-      </div>
-      <div className="binding-lane agent-drop" onDragOver={event => event.preventDefault()} onDrop={event => moveSkill(event, "bound")}>
-        <strong>Asignadas al agente</strong>
-        <button disabled>Conversación natural</button>
-        {boundSkills.filter(skill => skill !== "assistant.status").map(skill =>
           <button disabled={!loaded || savingSkills} draggable key={skill} onClick={() => toggleSkill(skill)}
             onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>)}
       </div>
@@ -129,7 +152,7 @@ function ChannelAgent({ apiFetch, channel, bridgeRevision }: Props & { channel: 
     <h2>{channelLabel}</h2>
     <List rows={rows}/>
     {whatsapp?.configured && <>
-      {whatsapp.agent_name && <AgentSkillsEditor apiFetch={apiFetch}
+      {whatsapp.agent_name && <AgentSkillsEditor apiFetch={apiFetch} agentName={whatsapp.agent_name}
         endpoint={`/api/v1/agents/${channel}/${encodeURIComponent(whatsapp.agent_name)}/skills`}/>}
       <section className="panel skill-binding">
         <ConversationBridgeConfiguration key={`${whatsapp.agent_name}:${bridgeRevision}`} apiFetch={apiFetch} channel={channel}/>

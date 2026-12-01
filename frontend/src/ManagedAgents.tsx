@@ -315,7 +315,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
           <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}><Icon name="channels" size={17}/>Canales</button>
         </div>
       </section>
-      {tab === "skills" && <AgentSkillsEditor key={selected.id}
+      {tab === "skills" && <AgentSkillsEditor key={selected.id} agentName={selected.name}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}
       {tab === "channels" && <>
         {wizard && <ChannelWizard key={selected.id} agent={selected} close={() => setWizard(false)}

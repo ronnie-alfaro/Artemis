@@ -146,7 +146,11 @@ describe("Artemis en español", () => {
     const button = screen.getByRole("button", { name: "Guardar habilidades asignadas" });
     expect(button).toHaveProperty("disabled", true);
     const zone = screen.getByText("Asignadas al agente").parentElement!;
+    const network = within(zone).getByRole("group", { name: "Habilidades de primary" });
+    expect(within(network).getByText("primary")).toBeTruthy();
+    expect(within(network).getByRole("button", { name: "Conversación natural" })).toHaveProperty("disabled", true);
     fireEvent.drop(zone, { dataTransfer: { getData: () => "karakeep.bookmarks" } });
+    expect(within(network).getByRole("button", { name: "Buscar y guardar enlaces · Karakeep" })).toBeTruthy();
     fireEvent.click(button);
     await screen.findByText("Habilidades asignadas guardadas.");
     expect(saved).toEqual(["assistant.status", "karakeep.bookmarks"]);
