@@ -438,3 +438,48 @@ it("crea un agente y conecta su propio bot de Telegram desde el asistente", asyn
   fireEvent.change(screen.getByLabelText("Agente"), { target: { value: "hoth" } });
   expect(await screen.findByRole("region", { name: "Ficha de Hoth" })).toBeTruthy();
 });
+
+it("confirma el borrado de un agente sin canal y vuelve al agente disponible", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  const directoryPath = "/api/v1/agent-directory";
+  const directory = {
+    agents: [{ id: "artemis", name: "Artemis" }, { id: "hoth", name: "Hoth" }],
+    connections: [
+      { provider: "telegram", connection_name: "123", agent_id: "artemis", enabled: true, running: true },
+    ],
+    available_capabilities: ["assistant.status"],
+  };
+  fetchMock.mockImplementation((input, init) => {
+    const path = String(input);
+    if (path === "/api/v1/auth/status") return Promise.resolve(response({
+      authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+    }));
+    if (path === directoryPath) return Promise.resolve(response(directory));
+    if (path === `${directoryPath}/hoth` && init?.method === "DELETE") {
+      directory.agents.pop();
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (path.startsWith(directoryPath) && path.endsWith("/skills")) {
+      return Promise.resolve(response({ capabilities: ["assistant.status"] }));
+    }
+    return originalFetch(input, init);
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    render(<App/>);
+    const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Agentes" }));
+    await screen.findByRole("option", { name: "Hoth · Sin canal" });
+    const remove = screen.getByRole<HTMLButtonElement>("button", { name: "Eliminar agente" });
+    expect(remove.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Agente"), { target: { value: "hoth" } });
+    fireEvent.click(remove);
+    expect(screen.getByRole("option", { name: "Hoth · Sin canal" })).toBeTruthy();
+    fireEvent.click(remove);
+    expect(await screen.findByText("Hoth se eliminó correctamente.")).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Hoth · Sin canal" })).toBeNull();
+    expect(window.location.hash).toBe("#/agentes/artemis");
+  } finally {
+    confirm.mockRestore();
+  }
+});

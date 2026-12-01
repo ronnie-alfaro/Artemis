@@ -109,7 +109,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   mode?: "agents" | "persona";
   agentId?: string;
   channel?: AgentChannel;
-  onSelectAgent?: (id: string) => void;
+  onSelectAgent?: (id?: string) => void;
   onConnections?: () => void;
 }) {
   const [directory, setDirectory] = useState<Directory | null>(null);
@@ -117,6 +117,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const [localId, setLocalId] = useState("");
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [wizard, setWizard] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -145,11 +146,38 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     ?? directory?.agents[0];
   const memberships = directory?.connections.filter(connection => connection.agent_id === selected?.id) ?? [];
 
-  function choose(id: string) {
+  function choose(id?: string) {
     setFeedback(undefined);
     setWizard(false);
-    setLocalId(id);
+    setLocalId(id ?? "");
     onSelectAgent?.(id);
+  }
+
+  async function deleteSelected() {
+    if (!selected || deleting || memberships.length || !window.confirm(
+      `¿Eliminar a ${selected.name}? Se borrarán su ficha, retrato y configuración de habilidades.`,
+    )) return;
+    setDeleting(true);
+    setFeedback(undefined);
+    try {
+      const response = await apiFetch(`${endpoint}/${selected.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === "string" ? body.detail : "No se pudo eliminar el agente.");
+      }
+      setDirectory(previous => previous && {
+        ...previous,
+        agents: previous.agents.filter(agent => agent.id !== selected.id),
+      });
+      choose(directory?.agents.find(agent => agent.id !== selected.id)?.id);
+      setTab("skills");
+      setFeedback({ message: `${selected.name} se eliminó correctamente.` });
+    } catch (failure) {
+      setFeedback({ message: failure instanceof Error ? failure.message : "No se pudo eliminar el agente.", error: true });
+    } finally {
+      reload();
+      setDeleting(false);
+    }
   }
 
   async function create() {
@@ -211,7 +239,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     {loadError && <p role="alert">No se pudo cargar el directorio de agentes. <button onClick={reload}>Reintentar</button></p>}
     {directory && <section className="panel managed-agent-controls">
       <label>Agente
-        <select value={selected?.id ?? ""} onChange={event => choose(event.target.value)}>
+        <select value={selected?.id ?? ""} disabled={deleting} onChange={event => choose(event.target.value)}>
           {!selected && <option value="">Todavía no hay agentes</option>}
           {directory.agents.map(agent => {
             const channels = directory.connections.filter(item => item.agent_id === agent.id)
@@ -226,7 +254,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
         <label>Nombre del nuevo agente
           <input required maxLength={64} value={name} onChange={event => setName(event.target.value)}/>
         </label>
-        <button className="primary" disabled={!name.trim() || creating}>{creating ? "Creando…" : "Crear agente"}</button>
+        <button className="primary" disabled={!name.trim() || creating || deleting}>{creating ? "Creando…" : "Crear agente"}</button>
       </form>}
     </section>}
     {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
@@ -237,6 +265,10 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
           {channelLabels[item.provider]}
         </StatusTag>)}
         {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
+        <button disabled={deleting || creating || assigning || memberships.length > 0}
+          aria-describedby={memberships.length ? "agent-delete-help" : undefined}
+          onClick={() => void deleteSelected()}>{deleting ? "Eliminando…" : "Eliminar agente"}</button>
+        {memberships.length > 0 && <small id="agent-delete-help">Reasigna los canales a otro agente antes de eliminarlo.</small>}
       </header>}
       {mode === "agents" && <div className="agent-switch" role="group" aria-label="Configuración del agente">
         <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>Habilidades</button>
@@ -256,7 +288,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
           }}/>}
         <section className="panel managed-channels">
           <h3>Canales de {selected.name}</h3>
-          {!wizard && <button className="primary" onClick={() => setWizard(true)}>Agregar canal</button>}
+          {!wizard && <button className="primary" disabled={deleting} onClick={() => setWizard(true)}>Agregar canal</button>}
           {memberships.map(item => <article key={`${item.provider}:${item.connection_name}`}>
             <div><strong>{channelLabels[item.provider]}</strong>
               <small>{item.connection_name} · {channelStatus(item, true)}</small>
@@ -270,7 +302,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
                 <div><strong>{channelLabels[item.provider]}</strong>
                   <small>{item.connection_name} · {channelStatus(item, false, owner)}</small>
                 </div>
-                <button disabled={assigning} onClick={() => void assign(item)}>
+                <button disabled={assigning || deleting} onClick={() => void assign(item)}>
                   Usar {channelLabels[item.provider]} con {selected.name}
                 </button>
               </article>;

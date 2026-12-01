@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
+import asyncpg
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
@@ -77,6 +78,19 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         identifier = await directory(request).create(payload.name)
         return {"id": str(identifier), "name": payload.name}
 
+    @app.delete("/api/v1/agent-directory/{agent_id}", status_code=204)
+    async def delete_agent(request: Request, agent_id: UUID) -> Response:
+        store = directory(request)
+        try:
+            deleted = await store.delete(agent_id)
+        except asyncpg.ForeignKeyViolationError as error:
+            raise HTTPException(
+                409, "Reasigna los canales a otro agente antes de eliminarlo.",
+            ) from error
+        if not deleted:
+            raise HTTPException(404, "Agente no encontrado.")
+        return Response(status_code=204)
+
     @app.get("/api/v1/agent-directory/{agent_id}/skills", response_model=AgentSkills)
     async def skills(request: Request, agent_id: UUID) -> AgentSkills:
         store = await owned(request, agent_id)
@@ -103,7 +117,10 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         if controller is None:
             raise HTTPException(409, "La conexión cambió. Actualiza el directorio.")
         await store.resolve(provider, payload.connection_name)
-        await store.assign(provider, payload.connection_name, agent_id)
+        try:
+            await store.assign(provider, payload.connection_name, agent_id)
+        except asyncpg.ForeignKeyViolationError as error:
+            raise HTTPException(404, "Agente no encontrado.") from error
         return Response(status_code=204)
 
     @app.post("/api/v1/agent-directory/{agent_id}/channels/{provider}", status_code=201)
@@ -115,6 +132,8 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         settings = ChannelConnection(token=payload.token, allowed_user_ids=payload.allowed_user_ids)
         try:
             controller = await registry.create(agent_id, provider, settings)
+        except asyncpg.ForeignKeyViolationError as error:
+            raise HTTPException(404, "Agente no encontrado.") from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         except RuntimeError as error:

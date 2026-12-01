@@ -81,6 +81,21 @@ class PostgresAgentDirectory(PostgresWhatsAppStateStore):
             """, self.key(identifier), f"Hola, soy {name}.")
         return identifier
 
+    async def delete(self, agent_id: UUID) -> bool:
+        key = self.key(agent_id)
+        async with self._connection_pool.acquire() as connection, connection.transaction():
+            deleted = await connection.fetchval("""
+                DELETE FROM artemis_agents WHERE owner_id=$1 AND id=$2 RETURNING id
+            """, self.owner, agent_id)
+            if deleted is None:
+                return False
+            await connection.execute("""
+                DELETE FROM whatsapp_agent_personas WHERE owner_id=$1 AND agent_name=$2
+            """, self.owner, key)
+            await connection.execute("DELETE FROM whatsapp_agent_profiles WHERE agent_name=$1", key)
+            await connection.execute("DELETE FROM whatsapp_skill_bindings WHERE agent_name=$1", key)
+        return True
+
     async def resolve(self, provider: Provider, connection_name: str) -> UUID:
         pool = self._connection_pool
         statement = """
