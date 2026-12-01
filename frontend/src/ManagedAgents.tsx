@@ -260,15 +260,21 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
     {selected && directory && <>
       {mode === "agents" && <header className="managed-agent-heading">
-        <h2>{selected.name}</h2>
-        {memberships.map(item => <StatusTag key={`${item.provider}:${item.connection_name}`} tone={item.running ? "good" : "neutral"}>
-          {channelLabels[item.provider]}
-        </StatusTag>)}
-        {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
-        <button disabled={deleting || creating || assigning || memberships.length > 0}
-          aria-describedby={memberships.length ? "agent-delete-help" : undefined}
-          onClick={() => void deleteSelected()}>{deleting ? "Eliminando…" : "Eliminar agente"}</button>
-        {memberships.length > 0 && <small id="agent-delete-help">Reasigna los canales a otro agente antes de eliminarlo.</small>}
+        <div className="managed-agent-identity">
+          <h2>{selected.name}</h2>
+          <div className="managed-agent-badges">
+            {memberships.map(item => <StatusTag key={`${item.provider}:${item.connection_name}`} tone={item.running ? "good" : "neutral"}>
+              {channelLabels[item.provider]}
+            </StatusTag>)}
+            {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
+          </div>
+        </div>
+        <div className="managed-agent-delete">
+          <button disabled={deleting || creating || assigning || memberships.length > 0}
+            aria-describedby={memberships.length ? "agent-delete-help" : undefined}
+            onClick={() => void deleteSelected()}>{deleting ? "Eliminando…" : "Eliminar agente"}</button>
+          {memberships.length > 0 && <small id="agent-delete-help">Reasigna los canales a otro agente antes de eliminarlo.</small>}
+        </div>
       </header>}
       {mode === "agents" && <div className="agent-switch" role="group" aria-label="Configuración del agente">
         <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>Habilidades</button>
@@ -287,8 +293,10 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
             reload();
           }}/>}
         <section className="panel managed-channels">
-          <h3>Canales de {selected.name}</h3>
-          {!wizard && <button className="primary" disabled={deleting} onClick={() => setWizard(true)}>Agregar canal</button>}
+          <header className="managed-channels-heading">
+            <h3>Canales de {selected.name}</h3>
+            {!wizard && <button className="primary" disabled={deleting} onClick={() => setWizard(true)}>Agregar canal</button>}
+          </header>
           {memberships.map(item => <article key={`${item.provider}:${item.connection_name}`}>
             <div><strong>{channelLabels[item.provider]}</strong>
               <small>{item.connection_name} · {channelStatus(item, true)}</small>
