@@ -24,7 +24,7 @@ import "./pixel/theme.css";
 
 type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
 type ToolId = "notifications" | "webhooks" | "reminders";
-type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string };
+type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string; skill?: "curiosity" };
 type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
 const navigation: NavigationItem[] = [
   { id: "Overview", label: "Inicio", icon: "home", path: "inicio", description: "Tus herramientas, de un vistazo" },
@@ -67,7 +67,7 @@ function readRoute(): Route {
     return { view: section?.id ?? "Olympus" };
   }
   if (path === "webhooks") return { view: "Webhooks" };
-  if (path === "curiosidad") return { view: "Skills" };
+  if (path === "curiosidad") return { view: "Skills", skill: "curiosity" };
   const match = navigation.find(item => item.path === path);
   const view = match?.id ?? "Overview";
   if (view === "Tools" && (detail === "notifications" || detail === "webhooks" || detail === "reminders")) {
@@ -249,7 +249,7 @@ export function App() {
     Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel} mascot={mascot}
       onSelectAgent={id => navigate("Agents", id)} onConnections={() => navigate("Channels")}/>
       : <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>,
-    Skills: <Skills apiFetch={apiFetch}/>,
+    Skills: <Skills key={route.skill} apiFetch={apiFetch} initialSkill={route.skill}/>,
     Webhooks: <Webhooks apiFetch={apiFetch} onOpenNotifications={() => navigate("Tools", "notifications")}/>,
     Tools: <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}
         activeTool={route.tool ?? (accountLogin ? "reminders" : "notifications")}

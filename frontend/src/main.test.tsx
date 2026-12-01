@@ -76,12 +76,12 @@ describe("Artemis en español", () => {
     expect(container.querySelectorAll(".artemis-mascot canvas")).toHaveLength(2);
   });
 
-  it("places WhatsApp Curiosidad under Meta Habilidades", async () => {
+  it("opens the Curiosidad profile from its existing shortcut", async () => {
     window.location.hash = "#/curiosidad";
     render(<App/>);
-    expect(await screen.findByRole("heading", { name: "Meta Habilidades" })).toBeDefined();
-    expect(screen.getByRole("heading", { name: "Curiosidad" })).toBeDefined();
-    expect(screen.getByText("Aprende esta API URL_OPENAPI_JSON")).toBeDefined();
+    const profile = await screen.findByRole("region", { name: "Curiosidad" });
+    expect(within(profile).getByRole("heading", { name: "Consultar información" })).toBeTruthy();
+    expect(within(profile).queryByText(/Aprende esta API|URL_OPENAPI_JSON/)).toBeNull();
   });
 
   it("shows learning and finished jobs alongside notifications on Inicio", async () => {
@@ -127,16 +127,17 @@ describe("Artemis en español", () => {
     expect(screen.queryByRole("textbox", { name: "Descripción del personaje" })).toBeNull();
   });
 
-  it("keeps translated skill connections and operations available", async () => {
+  it("shows Seerr capabilities and keeps connection settings available", async () => {
     render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Habilidades" }));
-    expect(await screen.findByLabelText("URL de Seerr")).toBeDefined();
-    fireEvent.click(screen.getByText(/Ver operaciones disponibles/));
-    expect(screen.getByText("Buscar títulos")).toBeDefined();
-    expect(screen.getByText("Solicitar título")).toBeDefined();
-    expect(screen.getByText("Ver pendientes")).toBeDefined();
-    expect(screen.getByText("API de Seerr")).toBeDefined();
-    expect(screen.getAllByText("Modifica datos").length).toBeGreaterThan(0);
+    const profile = await screen.findByRole("region", { name: "Seerr" });
+    expect(within(profile).getByRole("heading", { name: "Buscar títulos" })).toBeTruthy();
+    expect(within(profile).getByRole("heading", { name: "Solicitar título" })).toBeTruthy();
+    expect(within(profile).getByText("Tu biblioteca en Seerr")).toBeTruthy();
+    expect(within(profile).queryByText(/API|\/api\/|utiliza seerr|escribe/i)).toBeNull();
+    fireEvent.click(screen.getByText("Conexión al servicio"));
+    expect(screen.getByLabelText("URL de Seerr")).toBeDefined();
+    expect(screen.getByLabelText("Clave de acceso de Seerr")).toBeDefined();
   });
 
   it("preserves skill binding by drag and drop and only persists optional capabilities", async () => {
