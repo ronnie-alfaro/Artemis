@@ -217,14 +217,25 @@ describe("Artemis en español", () => {
     expect(fetchMock.mock.calls.every(([, init]) => !init?.method)).toBe(true);
   });
 
-  it("persists theme and reduced-motion settings", async () => {
-    render(<App/>);
+  it("persists the color palette independently of screen mode and motion", async () => {
+    const { unmount } = render(<App/>);
     fireEvent.click(await screen.findByRole("button", { name: "Ajustes" }));
+    const palettes = screen.getByRole("group", { name: "Tema de color" });
+    expect(within(palettes).getAllByRole("radio")).toHaveLength(6);
+    expect(within(palettes).getByRole<HTMLInputElement>("radio", { name: "Lavanda" }).checked).toBe(true);
+    fireEvent.click(within(palettes).getByRole("radio", { name: "Azul marino" }));
     fireEvent.click(screen.getByRole("button", { name: "Tema oscuro" }));
     fireEvent.click(screen.getByRole("button", { name: "Menos movimiento" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(document.documentElement.dataset.palette).toBe("navy");
     expect(document.documentElement.dataset.motion).toBe("reduced");
-    expect(JSON.parse(localStorage.getItem("artemis_preferences")!)).toMatchObject({ theme: "dark", motion: "reduced" });
+    expect(JSON.parse(localStorage.getItem("artemis_preferences")!)).toMatchObject({
+      theme: "dark", palette: "navy", motion: "reduced",
+    });
+    unmount();
+    render(<App/>);
+    const selected = await screen.findByRole<HTMLInputElement>("radio", { name: "Azul marino" });
+    expect(selected.checked).toBe(true);
   });
 
   it("requires a valid token before opening an authenticated workspace", async () => {

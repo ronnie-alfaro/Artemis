@@ -22,9 +22,9 @@
   flex-wrap: wrap;
   gap: 24px;
   padding: clamp(22px, 4vw, 44px);
-  background: radial-gradient(ellipse at 95% 0%, #63509a 0%, transparent 58%), #28203f;
+  background: radial-gradient(ellipse at 95% 0%, var(--palette-glow) 0%, transparent 58%), var(--palette-banner);
   color: #fbf8ff;
-  border: 1px solid #675783;
+  border: 1px solid color-mix(in srgb, var(--palette-glow) 70%, white);
   border-radius: 18px;
   box-shadow: 0 8px 22px #20163820;
 }
@@ -60,7 +60,7 @@
   gap: 10px;
   padding: 8px 14px;
   background: #faf7ff;
-  color: #352553;
+  color: var(--palette-banner);
   border: 1px solid #faf7ff;
   border-radius: 9px;
   font-weight: 700;

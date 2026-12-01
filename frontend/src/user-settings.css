@@ -1,0 +1,84 @@
+.user-settings {
+  display: grid;
+  gap: 20px;
+}
+
+.user-settings-heading h1 {
+  font-size: clamp(27px, 4vw, 36px);
+  letter-spacing: -.035em;
+}
+
+.user-settings-heading p {
+  color: var(--muted);
+  margin-top: 5px;
+}
+
+.user-settings-card {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.user-settings-card h2 { font-size: 20px; }
+.palette-fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+.palette-fieldset legend, .user-settings-mode h3 { font-size: 15px; font-weight: 700; }
+.palette-fieldset legend { margin-bottom: 10px; padding: 0; }
+
+.palette-grid, .user-settings-secondary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+
+.palette-option {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.palette-option:hover,
+.palette-option:has(input:checked) { border-color: var(--blue); }
+.palette-option:has(input:checked) { box-shadow: inset 0 0 0 1px var(--blue); }
+.palette-option:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+.palette-option input {
+  position: absolute;
+  z-index: 1;
+  inset: 17px 17px auto auto;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+
+.palette-preview {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 52px;
+  padding: 7px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: linear-gradient(115deg, var(--palette-banner), var(--palette-glow));
+}
+
+.palette-preview span { width: 17px; height: 12px; border-radius: 3px; background: var(--palette-paper); }
+.palette-preview span:nth-child(2) { background: var(--palette-color); }
+.palette-preview span:nth-child(3) { background: var(--palette-glow); border: 1px solid #ffffff6b; }
+.palette-option-name { font-weight: 700; }
+.palette-description { color: var(--muted); font-size: 13px; }
+
+.user-settings-mode { border-top: 1px solid var(--line); padding-top: 16px; }
+.user-settings-mode h3 { margin-bottom: 10px; }
+.user-settings .preference-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.user-settings .preference-options button { min-height: 40px; white-space: normal; }
+.user-settings-secondary { gap: 16px; }

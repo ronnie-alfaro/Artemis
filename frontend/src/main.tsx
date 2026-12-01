@@ -13,6 +13,7 @@ import { Olympus } from "./Olympus";
 import { OlympusTaskViewer } from "./OlympusTaskViewer";
 import { ManagedAgents } from "./ManagedAgents";
 import { Webhooks } from "./Webhooks";
+import { applyPreferences, readPreferences, UserSettings, type Preferences } from "./UserSettings";
 import { ArtemisMascot } from "./pixel/ArtemisMascot";
 import { apiFetch } from "./api";
 import { Icon, PageHeader, StatusTag, type IconName } from "./ui";
@@ -23,7 +24,6 @@ import "./pixel/theme.css";
 type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string };
-type Preferences = { theme: "dark" | "light"; motion: "full" | "reduced"; density: "comfortable" | "compact" };
 type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
 const navigation: NavigationItem[] = [
   { id: "Overview", label: "Inicio", icon: "home", path: "inicio", description: "Tus herramientas, de un vistazo" },
@@ -34,7 +34,7 @@ const navigation: NavigationItem[] = [
   { id: "Brain", label: "Cerebro", icon: "brain", path: "cerebro", description: "Memoria vectorial, herramientas nativas y minions" },
   { id: "ContextBuilder", label: "Context Builder", icon: "brain", path: "context-builder", description: "Presupuestos y simulación del contexto" },
   { id: "Channels", label: "Canales", icon: "channels", path: "canales", description: "Tus conexiones con WhatsApp y Telegram" },
-  { id: "Settings", label: "Ajustes", icon: "settings", path: "ajustes", description: "Haz que este espacio sea tuyo" },
+  { id: "Settings", label: "Ajustes", icon: "settings", path: "ajustes", description: "Temas y preferencias de usuario" },
 ];
 const olympusUsers: NavigationItem = {
   id: "Olympus", label: "Usuarios", icon: "agents", path: "usuarios", description: "Directorio y sesiones",
@@ -75,12 +75,6 @@ function readRoute(): Route {
   if (view === "Agents" && (detail === "whatsapp" || detail === "telegram")) return { view, channel: detail };
   if (view === "Agents" && detail) return { view, agentId: detail };
   return { view };
-}
-function readPreferences(): Preferences {
-  try {
-    const saved = JSON.parse(localStorage.getItem("artemis_preferences") ?? "{}");
-    return { theme: saved.themeRevision === 2 && saved.theme === "dark" ? "dark" : "light", motion: saved.motion === "reduced" ? "reduced" : "full", density: saved.density === "compact" ? "compact" : "comfortable" };
-  } catch { return { theme: "light", motion: "full", density: "comfortable" }; }
 }
 function Clock() {
   const [now, setNow] = useState(() => new Date());
@@ -128,10 +122,6 @@ function Channels({ onAgents }: { onAgents: (channel: AgentChannel) => void }) {
   </>;
 }
 
-function Settings({ preferences, onChange }: { preferences: Preferences; onChange: (value: Preferences) => void }) {
-  const update = (value: Partial<Preferences>) => onChange({ ...preferences, ...value });
-  return <><PageHeader eyebrow="ESTE ESPACIO ES TUYO" title="Ajustes" description="Elige cómo se ve y cómo se mueve tu central de mando."/><div className="settings-grid"><section className="panel"><span className="settings-icon"><Icon name="moon"/></span><h3>Apariencia</h3><p>De madrugada o a plena luz. Elige tu ambiente.</p><div className="preference-options"><button aria-pressed={preferences.theme === "dark"} onClick={() => update({ theme: "dark" })}><Icon name="moon"/>Tema oscuro</button><button aria-pressed={preferences.theme === "light"} onClick={() => update({ theme: "light" })}><Icon name="sun"/>Tema claro</button></div></section><section className="panel"><span className="settings-icon"><Icon name="bolt"/></span><h3>Movimiento</h3><p>Animaciones con personalidad, a tu ritmo. También respetamos las preferencias de tu dispositivo.</p><div className="preference-options"><button aria-pressed={preferences.motion === "full"} onClick={() => update({ motion: "full" })}>Animaciones completas</button><button aria-pressed={preferences.motion === "reduced"} onClick={() => update({ motion: "reduced" })}>Menos movimiento</button></div></section><section className="panel"><span className="settings-icon"><Icon name="home"/></span><h3>Densidad</h3><p>Más aire o más información en el mismo espacio.</p><div className="preference-options"><button aria-pressed={preferences.density === "comfortable"} onClick={() => update({ density: "comfortable" })}>Cómoda</button><button aria-pressed={preferences.density === "compact"} onClick={() => update({ density: "compact" })}>Compacta</button></div></section><section className="panel personal-note"><Icon name="check"/><h3>Tu panel, tus preferencias</h3><p>Estos ajustes se guardan en este navegador. Tus conexiones, mensajes y recordatorios siguen en tu servidor.</p><div className="key-hint"><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>para moverte por Artemis</span></div></section></div></>;
-}
 function CommandPalette({ close, navigate, menu, legacy }: {
   close: () => void; navigate: (view: View, tool?: ToolId) => void;
   menu: NavigationItem[]; legacy: boolean;
@@ -203,7 +193,7 @@ export function App() {
     }
   };
   useEffect(() => { let active = true; const check = async () => { try { const response = await fetch("/api/v1/health"); if (active) setHealth(response.ok ? "online" : "offline"); } catch { if (active) setHealth("offline"); } }; void check(); const timer = window.setInterval(() => { void check(); }, 20000); return () => { active = false; window.clearInterval(timer); }; }, []);
-  useEffect(() => { document.documentElement.dataset.theme = preferences.theme; document.documentElement.dataset.motion = preferences.motion; document.documentElement.dataset.density = preferences.density; localStorage.setItem("artemis_preferences", JSON.stringify({ ...preferences, themeRevision: 2 })); }, [preferences]);
+  useEffect(() => { applyPreferences(preferences); }, [preferences]);
   useEffect(() => { const handler = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(value => !value); } if (event.key === "Escape") setSearchOpen(false); }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, []);
   useEffect(() => {
     const handler = () => setRoute(readRoute());
@@ -261,7 +251,7 @@ export function App() {
     Persona: accountLogin ? <ManagedAgents mode="persona"/> : <Persona/>,
     Brain: <Brain/>,
     ContextBuilder: <ContextBuilder/>,
-    Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <Settings preferences={preferences} onChange={setPreferences}/>,
+    Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <UserSettings preferences={preferences} onChange={setPreferences}/>,
   };
   return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Mi espacio</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">
     {mainMenu.map(navButton)}
