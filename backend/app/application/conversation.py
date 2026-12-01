@@ -26,7 +26,7 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY
+from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
 
@@ -251,7 +251,7 @@ class ConversationSkillWorker:
                     )
                 )
                 result = response.message.content
-            if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY}:
+            if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY}:
                 job.decision = {}
                 job.answer = result
                 job.status = "completed"

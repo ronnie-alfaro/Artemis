@@ -29,6 +29,7 @@ from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
 from app.agents.tmdb import TmdbAgent
 from app.agents.usenet import UsenetAgent
+from app.agents.usgs import UsgsAgent
 from app.api.agent_directory import install_agent_directory
 from app.api.antigravity import install_antigravity_routes
 from app.api.codex import install_codex_routes
@@ -118,6 +119,7 @@ from app.domain.skills import (
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
+    USGS_CAPABILITY,
 )
 from app.domain.usenet import UsenetClient, UsenetClientError
 from app.domain.whatsapp import (
@@ -167,6 +169,8 @@ from app.tools.seerr import SeerrRequestTool
 from app.tools.terraquake import Query as TerraQuakeQuery
 from app.tools.terraquake import TerraQuakeTool
 from app.tools.tools_memory import MemoryTool
+from app.tools.usgs import Query as UsgsQuery
+from app.tools.usgs import UsgsTool
 
 REQUESTS = Counter("artemis_requests_total", "Artemis requests", ["path", "status"])
 
@@ -207,6 +211,9 @@ def build_orchestrator(
     tools.register(TerraQuakeTool(), authorized_agents={"terraquake", "control-plane"})
     terraquake_agent = TerraQuakeAgent(tools)
     agents.register(terraquake_agent)
+    tools.register(UsgsTool(), authorized_agents={"usgs", "control-plane"})
+    usgs_agent = UsgsAgent(tools)
+    agents.register(usgs_agent)
     curiosity_tool = CuriosityTool()
     tools.register(curiosity_tool, authorized_agents={"curiosity"})
     curiosity_agent = CuriosityAgent(tools, curiosity_tool)
@@ -230,7 +237,7 @@ def build_orchestrator(
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-                reminders_agent,
+                reminders_agent, usgs_agent,
             )
             for capability in agent.definition.capabilities
         }
@@ -263,7 +270,7 @@ def build_orchestrator(
         },
     )
     selectors = CompositeCapabilitySelector(
-        terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
+        usgs_agent, terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
     )
     orchestrator = Orchestrator(
         CapabilityPlanner(agents, selectors), DAGExecutor(agents), sessions,
@@ -644,6 +651,7 @@ def create_app() -> FastAPI:
     )
     register_memory_contracts(native)
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
+    native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
     app.state.native_tools = native
     app.state.minions = MinionDispatcher({"local": LocalExecutor(native)})
     install_minion_routes(app, app.state.minions, native)
@@ -825,6 +833,7 @@ def create_app() -> FastAPI:
             REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
+            USGS_CAPABILITY: True,
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,

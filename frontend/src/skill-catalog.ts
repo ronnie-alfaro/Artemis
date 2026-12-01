@@ -16,6 +16,21 @@ type Skill = {
 
 export const skillCatalog: Skill[] = [
   {
+    id: "usgs", name: "Sismos USGS", category: "Actividad sísmica", icon: "bolt",
+    service: "Catálogo mundial de USGS",
+    description: "Consulta temblores recientes o históricos por lugar, fecha y magnitud.",
+    workflow: { title: "Revisar los temblores de un lugar", steps: [
+      { title: "Eliges un lugar y un periodo", description: "Puedes indicar un país, una ciudad o coordenadas." },
+      { title: "Artemis consulta USGS", description: "Filtra y ordena los sismos desde el más reciente." },
+      { title: "Exploras los resultados", description: "Consulta el epicentro, el impacto registrado y la ficha oficial." },
+    ]},
+    capabilities: [
+      { title: "Combinar lugar y fecha", description: "Acota la búsqueda por magnitud y fechas en UTC.", icon: "clock" },
+      { title: "Explorar por zona", description: "Filtra epicentros dentro de un país o por radio desde una ciudad o coordenadas.", icon: "search" },
+      { title: "Consultar un evento", description: "Revisa intensidad, profundidad, alertas y productos cuando USGS los publica.", icon: "skills" },
+    ],
+  },
+  {
     id: "seerr", name: "Seerr", category: "Películas y series", icon: "skills", service: "Tu biblioteca en Seerr",
     description: "Encuentra películas y series para tu biblioteca y sigue el estado de tus solicitudes.",
     confirmation: "Crear una solicitud requiere tu confirmación.",

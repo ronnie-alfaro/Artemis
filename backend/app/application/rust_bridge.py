@@ -26,7 +26,7 @@ from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
 from app.domain.models import Channel, ChatResponse, IncomingMessage, utcnow
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY
+from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.infrastructure.conversation_bridge import BridgeSettings, BridgeStore, TurnPayload
 from app.infrastructure.memory_manager import MemoryManager
 
@@ -391,7 +391,8 @@ class RustBridge:
                 return
             result = response.message.content
         if capability in {
-            CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
+            CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY,
+            "antigravity.assistant", "codex.assistant",
         }:
             await self.store.finish(row, result, row["provider"])
             return

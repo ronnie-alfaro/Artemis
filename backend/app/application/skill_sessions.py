@@ -20,6 +20,7 @@ from app.domain.skills import (
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
+    USGS_CAPABILITY,
     SkillPresentation,
     help_target,
 )
@@ -36,6 +37,7 @@ SKILL_CAPABILITIES = {
     "karakeep": "karakeep.bookmarks",
     "seerr": "seerr.media",
     "tmdb": TMDB_CAPABILITY,
+    "usgs": USGS_CAPABILITY,
 }
 _SWITCH = re.compile(r"^/?(?:utiliza|usar|usa)\s+(.+)$", re.IGNORECASE)
 _SEARCH = re.compile(r"^(?:quiero\s+)?(?:busca(?:r|me)?|búscame|search)\s+", re.IGNORECASE)
@@ -73,7 +75,9 @@ class SkillSessionRouter:
     def _available(self, message: IncomingMessage) -> dict[str, str]:
         allowed = message.channel.allowed_capabilities
         return {skill: capability for skill, capability in SKILL_CAPABILITIES.items()
-                if capability in allowed or (not allowed and capability != CURIOSITY_CAPABILITY)}
+                if capability in allowed or (
+                    not allowed and capability not in {CURIOSITY_CAPABILITY, USGS_CAPABILITY}
+                )}
 
     @staticmethod
     def _status(
@@ -209,5 +213,5 @@ class SkillSessionRouter:
                                 [ReactionOption(emoji=f"{i}️⃣",
                                                 label=self.presentations[key].name,
                                                 command=f"utiliza {key}")
-                                 for i, key in enumerate(available, 1)])
+                                 for i, key in enumerate(list(available)[:10], 1)])
         return message, {}
