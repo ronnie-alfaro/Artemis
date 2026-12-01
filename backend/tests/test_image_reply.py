@@ -42,6 +42,7 @@ async def test_uploads_valid_photos_and_sends_a_native_image(monkeypatch, public
     def source(request):
         assert str(request.url) == SOURCE
         assert "authorization" not in request.headers
+        assert request.headers["user-agent"].startswith("ArtemisWhatsApp/")
         if public_response == "redirect":
             return httpx.Response(302, headers={"Location": "https://localhost/image"})
         content = buffer.getvalue() if public_response == "image" else b"<html>"

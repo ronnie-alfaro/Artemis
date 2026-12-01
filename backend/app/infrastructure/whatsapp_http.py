@@ -132,7 +132,12 @@ class HttpWhatsAppClient:
         data = bytearray()
         try:
             async with (
-                httpx.AsyncClient(trust_env=False, timeout=8.0) as public,
+                httpx.AsyncClient(
+                    trust_env=False, timeout=8.0,
+                    headers={
+                        "User-Agent": "ArtemisWhatsApp/1.0 (https://github.com/ronnie-alfaro/Artemis)",
+                    },
+                ) as public,
                 public.stream("GET", image.url, follow_redirects=False) as response,
             ):
                 response.raise_for_status()
