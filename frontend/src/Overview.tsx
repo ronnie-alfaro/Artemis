@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
-import { DashboardHeader, DashboardMetrics } from "./Dashboard";
-import { Icon, StatusTag } from "./ui";
+import { DashboardMetrics } from "./Dashboard";
+import { Icon, PageHeader, StatusTag } from "./ui";
 
 type Navigate = (view: "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Persona" | "Webhooks", tool?: "notifications" | "reminders") => void;
 type Health = "checking" | "online" | "offline";
@@ -39,14 +39,14 @@ async function fetchOverview<T>(path: string, signal?: AbortSignal): Promise<T> 
 }
 
 function OverviewHeader({ account, health, navigate }: { account: boolean; health: Health; navigate: Navigate }) {
-  return <DashboardHeader title={account ? "Inicio" : "Consola de administración"}
+  return <PageHeader title={account ? "Inicio" : "Consola de administración"}
     description={account ? "Supervisa tus agentes, conexiones y próximos recordatorios." : "Revisa las integraciones, los avisos y la actividad de Artemis."}
     image={!account && <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>}>
     <StatusTag tone={health === "online" ? "good" : health === "offline" ? "warn" : "neutral"}>
       {health === "online" ? "Sistema en línea" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}
     </StatusTag>
     <button className="home-primary" onClick={() => navigate("Agents")}>Gestionar agentes <Icon name="arrow" size={16}/></button>
-  </DashboardHeader>;
+  </PageHeader>;
 }
 
 function Upcoming({ reminders, loading, navigate }: { reminders: Reminder[] | null; loading: boolean; navigate: Navigate }) {

@@ -1,4 +1,4 @@
-import { Icon } from "./ui";
+import { Icon, PageHeader } from "./ui";
 import "./palettes.css";
 import "./user-settings.css";
 
@@ -51,10 +51,7 @@ export function UserSettings({ preferences, onChange }: {
 }) {
   const update = (value: Partial<Preferences>) => onChange({ ...preferences, ...value });
   return <div className="user-settings">
-    <header className="user-settings-heading">
-      <h1>Ajustes de usuario</h1>
-      <p>Las preferencias se guardan en este navegador.</p>
-    </header>
+    <PageHeader title="Ajustes de usuario" description="Las preferencias se guardan en este navegador."/>
     <section className="user-settings-card" aria-labelledby="appearance-title">
       <h2 id="appearance-title">Apariencia</h2>
       <fieldset className="palette-fieldset">

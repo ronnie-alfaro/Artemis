@@ -3,22 +3,12 @@
   gap: 20px;
 }
 
-.user-settings-heading h1 {
-  font-size: clamp(27px, 4vw, 36px);
-  letter-spacing: -.035em;
-}
-
-.user-settings-heading p {
-  color: var(--muted);
-  margin-top: 5px;
-}
-
 .user-settings-card {
   display: grid;
   align-content: start;
   gap: 16px;
   padding: clamp(16px, 3vw, 24px);
-  border: 1px solid var(--line);
+  border: 1px solid var(--home-line, var(--line));
   border-radius: 14px;
   background: var(--surface);
 }

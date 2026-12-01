@@ -1,21 +1,4 @@
-import type { ReactNode } from "react";
 import { Icon, type IconName } from "./ui";
-import "./overview.css";
-
-export function DashboardHeader({ title, description, image, children }: {
-  title: string;
-  description: string;
-  image?: ReactNode;
-  children?: ReactNode;
-}) {
-  return <header className="home-banner">
-    <div className="home-banner-copy">
-      <div className="home-title">{image}<h1>{title}</h1></div>
-      <p>{description}</p>
-    </div>
-    {children && <div className="home-banner-actions">{children}</div>}
-  </header>;
-}
 
 type Metric = { icon: IconName; label: string; value: string; note?: string; action?: () => void };
 

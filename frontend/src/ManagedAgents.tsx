@@ -3,7 +3,7 @@ import { AgentSkillsEditor, type AgentChannel } from "./Agents";
 import { apiFetch } from "./api";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
-import { DashboardHeader, DashboardMetrics } from "./Dashboard";
+import { DashboardMetrics } from "./Dashboard";
 import { PersonaEditor } from "./Persona";
 import { agentPersonaPath, type MascotPersona } from "./pixel/useMascotPersona";
 import { Icon, PageHeader, StatusTag } from "./ui";
@@ -255,18 +255,18 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const error = loadError && <p role="alert">No se pudo cargar el directorio de agentes. <button onClick={reload}>Reintentar</button></p>;
 
   if (mode === "persona") return <>
-    <PageHeader eyebrow="FICHA DE PERSONAJE" title="PERSONA"/>
+    <PageHeader title="PERSONA" description="Edita la identidad, el retrato y la personalidad de cada agente."/>
     {loading}{error}
     {selector && <section className="panel managed-agent-controls">{selector}</section>}
     {selected && <PersonaEditor key={selected.id} agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
   </>;
 
   return <div className="home-dashboard agents-dashboard">
-    <DashboardHeader title="Agentes" description="Gestiona tus agentes, sus habilidades y sus conexiones con WhatsApp y Telegram.">
+    <PageHeader title="Agentes" description="Gestiona tus agentes, sus habilidades y sus conexiones con WhatsApp y Telegram.">
       {directory && <button type="button" className="home-primary" onClick={() => nameInput.current?.focus()}>
         Nuevo agente <Icon name="arrow" size={16}/>
       </button>}
-    </DashboardHeader>
+    </PageHeader>
     {loading}{error}
     {directory && <>
       <DashboardMetrics label="Resumen de agentes" metrics={[

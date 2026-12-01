@@ -1,8 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
-import { DashboardHeader } from "./Dashboard";
-import { List } from "./ui";
+import { List, PageHeader } from "./ui";
 type Props = { apiFetch: (path: string, init?: RequestInit) => Promise<Response> };
 export type AgentChannel = "whatsapp" | "telegram";
 type WhatsAppChannelStatus = {
@@ -145,7 +144,7 @@ export function Agents({ apiFetch, channel, onChannelChange }: Props & {
 }) {
   const [bridgeRevision, setBridgeRevision] = useState(0);
   return <div className="home-dashboard agents-dashboard">
-    <DashboardHeader title="Agentes" description="Gestiona las habilidades de tus agentes de WhatsApp y Telegram."/>
+    <PageHeader title="Agentes" description="Gestiona las habilidades de tus agentes de WhatsApp y Telegram."/>
     <section className="home-card managed-agent-workspace" aria-label="Canales disponibles">
       <div className="agent-switch" role="group" aria-label="Canal del agente">
         <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => onChannelChange("whatsapp")}>WhatsApp</button>

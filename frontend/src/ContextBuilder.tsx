@@ -195,7 +195,7 @@ export function ContextBuilder() {
     if (loadedScope !== query) return;
     void run(async () => { await request("/settings" + query, settings, "PUT"); await load(query); setNotice("Configuración guardada."); });
   };
-  return <><PageHeader title="Context Builder" eyebrow="CONVERSACIÓN" description="Configura qué información llega a los proveedores conversacionales."/>
+  return <><PageHeader title="Context Builder" description="Configura qué información llega a los proveedores conversacionales."/>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {config && <>
       {!config.internal_auth_configured && <p role="status">La conexión autenticada con Rust requiere configurar ARTEMIS_CONTEXT_TOKEN.</p>}

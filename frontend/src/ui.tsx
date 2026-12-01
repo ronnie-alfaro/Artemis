@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./overview.css";
 
 export type IconName = "brain" | "home" | "agents" | "edit" | "skills" | "tools" | "channels" | "settings" | "search" | "arrow" | "clock" | "bolt" | "check" | "moon" | "sun" | "close" | "menu" | "bell" | "webhook";
 const paths: Record<IconName, ReactNode> = {
@@ -25,8 +26,19 @@ const paths: Record<IconName, ReactNode> = {
 export function Icon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {
   return <svg aria-hidden="true" className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
-export function PageHeader({ eyebrow, title, description }: { eyebrow: string; title: string; description?: string }) {
-  return <header className="page-heading"><p className="eyebrow"><span/>{eyebrow}</p><div className="head"><h1>{title}</h1></div>{description && <p className="page-description">{description}</p>}</header>;
+export function PageHeader({ title, description, image, children }: {
+  title: string;
+  description?: string;
+  image?: ReactNode;
+  children?: ReactNode;
+}) {
+  return <header className="home-banner">
+    <div className="home-banner-copy">
+      <div className="home-title">{image}<h1>{title}</h1></div>
+      {description && <p>{description}</p>}
+    </div>
+    {children && <div className="home-banner-actions">{children}</div>}
+  </header>;
 }
 export function List({ rows }: { rows: string[][] }) {
   return <section className="panel list">{rows.map(([title, description, status]) => <article key={title}><div className="list-mark"><Icon name="agents"/></div><div className="list-copy"><h3>{title}</h3><p>{description}</p></div><span className="status-tag">{status}</span></article>)}</section>;

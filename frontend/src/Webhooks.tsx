@@ -40,7 +40,7 @@ export function Webhooks({ apiFetch, embedded = false, onOpenNotifications }: Pr
   }, [apiFetch, source, refresh]);
 
   return <>
-    {embedded ? <h2 className="tool-heading">Webhooks</h2> : <PageHeader eyebrow="EVENTOS DE TUS APLICACIONES" title="Webhooks"/>}
+    {embedded ? <h2 className="tool-heading">Webhooks</h2> : <PageHeader title="Webhooks" description="Consulta los eventos de tus aplicaciones y configura su entrega."/>}
     <section className="panel webhook-feed">
       <div className="webhook-toolbar"><h3>Últimos eventos</h3>
         <label>Filtrar por app<input aria-label="Filtrar eventos por app" value={source} placeholder="Todas · seerr, backups…" onChange={event => setSource(event.target.value)} /></label>

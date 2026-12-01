@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
+import { DashboardMetrics } from "./Dashboard";
 import { loadDirectory, type User } from "./Olympus";
 import { PageHeader, StatusTag } from "./ui";
 import "./olympus-tasks.css";
@@ -158,7 +159,7 @@ export function OlympusTaskViewer() {
   const hasTasks = snapshot?.groups.some(group => group.tasks.length > 0);
 
   return <>
-    <PageHeader eyebrow="ADMINISTRACIÓN" title="Tareas" />
+    <PageHeader title="Tareas" description="Consulta las colas y el detalle de las tareas por usuario." />
     <section className="panel task-controls" aria-label="Filtros de tareas">
       <label>Usuario
         <select value={userId} disabled={!users.length} onChange={event => {
@@ -201,6 +202,11 @@ export function OlympusTaskViewer() {
     {!!snapshot?.incomplete.length && <p role="alert">
       Algunos registros de {snapshot.incomplete.map(source => sources[source]).join(", ")} no se pudieron leer.
     </p>}
+    {snapshot && hasTasks && <DashboardMetrics label="Resumen de tareas" metrics={[
+      { icon: "clock", label: "Tareas pendientes", value: String(snapshot.groups.reduce((total, group) => total + (group.totals.pending ?? 0), 0)) },
+      { icon: "check", label: "Tareas completadas", value: String(snapshot.groups.reduce((total, group) => total + (group.totals.completed ?? 0), 0)) },
+      { icon: "bell", label: "Tareas con error", value: String(snapshot.groups.reduce((total, group) => total + (group.totals.error ?? 0), 0)) },
+    ]}/>}
     {snapshot && hasTasks && <div className="task-layout">
       <section className="panel task-tree" aria-label="Agentes y colas">
         {snapshot.groups.map(group => <details key={group.source} open={group.tasks.length > 0}>

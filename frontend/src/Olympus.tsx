@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
+import { DashboardMetrics } from "./Dashboard";
 import { PageHeader, StatusTag } from "./ui";
 
 export type User = { id: string; username: string; role: "admin" | "user"; status: "active" | "pending" | "suspended" };
@@ -62,8 +63,13 @@ export function Olympus() {
   };
 
   return <>
-    <PageHeader eyebrow="ADMINISTRACIÓN" title="Usuarios" />
+    <PageHeader title="Usuarios" description="Administra las cuentas y sesiones de Artemis." />
     {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+    {directory && <DashboardMetrics label="Resumen de cuentas" metrics={[
+      { icon: "agents", label: "Cuentas registradas", value: String(directory.users.length) },
+      { icon: "check", label: "Cuentas activas", value: String(directory.users.filter(user => user.status === "active").length) },
+      { icon: "clock", label: "Cuentas pendientes", value: String(directory.users.filter(user => user.status === "pending").length) },
+    ]}/>}
     <section className="panel olympus-panel">
       <h2>Preparar una cuenta</h2>
       <p>Las cuentas pendientes podrán activarse cuando esté listo el aislamiento por usuario.</p>

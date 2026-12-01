@@ -2,15 +2,15 @@
   background-image: none;
 }
 
-.home-dashboard {
+.app-main-dashboard, .home-dashboard {
   --home-line: color-mix(in srgb, var(--line) 64%, var(--surface));
   --home-card: color-mix(in srgb, var(--surface) 93%, white);
   --home-shadow: 0 1px 2px #2118310a, 0 5px 16px #21183108;
-  display: grid;
-  gap: 22px;
 }
 
-:root[data-theme="dark"] .home-dashboard {
+.home-dashboard { display: grid; gap: 22px; }
+
+:root[data-theme="dark"] :is(.app-main-dashboard, .home-dashboard) {
   --home-card: var(--surface);
   --home-shadow: 0 1px 2px #0003, 0 5px 16px #0002;
 }
@@ -160,4 +160,56 @@
   .home-metric-top { grid-row: 1; grid-column: 1 / -1; margin-bottom: 0; }
   .home-metric > strong { grid-column: 2; grid-row: 2 / span 2; }
   .home-metric small { grid-column: 1; }
+}
+
+.app-main-dashboard .view-stage > .home-banner { margin-bottom: 22px; }
+
+.app-main-dashboard .view-stage :is(.panel:not(.tools-inventory), .skill-canvas, .persona-sheet, .user-settings-card) {
+  min-width: 0;
+  border: 1px solid var(--home-line);
+  border-radius: 14px;
+  background: var(--home-card);
+  box-shadow: var(--home-shadow);
+}
+
+.app-main-dashboard .view-stage .persona-sheet {
+  --sheet-edge: var(--line);
+  --sheet-accent: var(--blue);
+}
+
+.app-main-dashboard .view-stage .skill-canvas { margin-top: 16px; }
+.app-main-dashboard .view-stage .tools-inventory { box-shadow: none; }
+.app-main-dashboard .view-stage .tools-inventory > button {
+  background: var(--home-card);
+  border-color: var(--home-line);
+  border-radius: 14px;
+  box-shadow: var(--home-shadow);
+}
+.app-main-dashboard .view-stage .tools-inventory > button.tool-selected {
+  background: color-mix(in srgb, var(--blue) 8%, var(--home-card));
+  border-color: var(--blue);
+}
+.app-main-dashboard .view-stage .status-tag { border-radius: 999px; }
+
+.app-main-dashboard .view-stage :is(button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="file"])) {
+  border-radius: 8px;
+}
+.app-main-dashboard .view-stage button.home-metric,
+.app-main-dashboard .view-stage button.home-shortcut { border-radius: 14px; }
+.app-main-dashboard .view-stage .home-link { border-radius: 0; }
+
+@media (max-width: 680px) {
+  .app-main-dashboard .view-stage > .home-banner { margin-bottom: 16px; }
+  .app-main-dashboard .topbar { gap: 10px; padding-inline: 12px; }
+  .app-main-dashboard .topbar-breadcrumb { gap: 6px; min-width: 0; }
+  .app-main-dashboard .topbar-breadcrumb > span,
+  .app-main-dashboard .topbar-breadcrumb > b,
+  .app-main-dashboard .search-trigger > span,
+  .app-main-dashboard .search-trigger kbd { display: none; }
+  .app-main-dashboard .topbar-breadcrumb > strong { overflow-wrap: anywhere; }
+  .app-main-dashboard .topbar-actions { gap: 6px; }
+  .app-main-dashboard .topbar-actions > span { font-size: 11px; overflow-wrap: anywhere; }
+  .app-main-dashboard .topbar-actions > button { flex-shrink: 0; }
+  .app-main-dashboard .search-trigger { min-width: 33px; min-height: 33px; justify-content: center; padding: 5px; }
+  .app-main-dashboard .topbar-actions > button:not(.icon-button, .search-trigger) { font-size: 12px; padding: 6px; }
 }

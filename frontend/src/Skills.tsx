@@ -135,7 +135,7 @@ export function Skills({ apiFetch }: Props) {
   const testConnection = () => void apiFetch(`/api/v1/skills/${selected.id}/configuration/test`, { method: "POST" }).then(async response => { if (response.ok) setConfiguration(await response.json() as SkillConfiguration); });
   const skillName = selected.id === "seerr" ? "Seerr" : "Karakeep";
   const urlPlaceholder = selected.id === "seerr" ? "http://seerr:5055" : "http://karakeep:3000";
-  return <><Header eyebrow="TUS SERVICIOS, CONECTADOS" title="Habilidades"/>
+  return <><Header title="Habilidades" description="Configura las integraciones y consulta las operaciones disponibles."/>
     <section className="panel skill-inspector" aria-labelledby="meta-skills">
       <h2 id="meta-skills">Meta Habilidades</h2>
       <h3>Curiosidad</h3>

@@ -234,7 +234,7 @@ export function PersonaEditor({ channel, label, agentId, onSaved, mascot }: {
 export function Persona({ mascot }: { mascot?: MascotPersona }) {
   const [channel, setChannel] = useState<AgentChannel>("whatsapp");
   return <>
-    <PageHeader eyebrow="FICHA DE PERSONAJE" title="PERSONA"/>
+    <PageHeader title="PERSONA" description="Edita la identidad, el retrato y la personalidad de cada agente."/>
     <div className="agent-switch" role="group" aria-label="Canal del agente">
       <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => setChannel("whatsapp")}>WhatsApp</button>
       <button type="button" aria-pressed={channel === "telegram"} onClick={() => setChannel("telegram")}>Telegram</button>

@@ -57,7 +57,7 @@ export function Brain() {
     const timer = tab === "minions" ? window.setInterval(() => { void load(); }, 10000) : undefined;
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [tab, collection, filter, offset, revision, memoryView]);
-  return <><PageHeader eyebrow="MEMORIA Y ACTIVIDAD" title="Cerebro" description="Consulta lo que Artemis recuerda por iniciativa propia y lo que le pediste guardar."/>
+  return <><PageHeader title="Cerebro" description="Consulta lo que Artemis recuerda por iniciativa propia y lo que le pediste guardar."/>
     <section className="panel brain-panel">
       <div className="brain-toolbar" aria-label="Vistas de Cerebro">{[["memory", "Memoria"], ["contracts", "Herramientas nativas"], ["minions", "Minions"]].map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => { if (tab !== id) { setTab(id); setPage(null); } }}>{label}</button>)}<button onClick={() => setRevision(v => v + 1)}>Actualizar</button></div>
       {tab === "memory" && <>
