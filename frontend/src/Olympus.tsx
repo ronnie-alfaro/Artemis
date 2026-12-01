@@ -3,7 +3,10 @@ import { apiFetch, dateTime } from "./api";
 import { DashboardMetrics } from "./Dashboard";
 import { PageHeader, StatusTag } from "./ui";
 
-export type User = { id: string; username: string; role: "admin" | "user"; status: "active" | "pending" | "suspended" };
+export type User = {
+  id: string; username: string; role: "admin" | "user"; status: "active" | "pending" | "suspended";
+  display_name?: string | null; email?: string | null; country?: string | null;
+};
 type AuditEvent = { actor: string; subject: string; action: string; occurred_at: string };
 type Directory = { users: User[]; events: AuditEvent[] };
 const endpoint = "/api/v1/olympus/users";
@@ -11,6 +14,7 @@ const labels = { active: "Activa", pending: "Pendiente", suspended: "Suspendida"
 const actions: Record<string, string> = {
   created: "Cuenta preparada", pending: "Volvió a pendiente", suspended: "Cuenta suspendida",
   sessions_revoked: "Otras sesiones revocadas",
+  registered: "Perfil registrado con invitación",
 };
 
 export async function loadDirectory(signal?: AbortSignal): Promise<Directory> {
@@ -89,7 +93,10 @@ export function Olympus() {
       <p>Para cambiar cuentas o revocar sesiones, inicia sesión de nuevo si han pasado más de 10 minutos.</p>
       {directory && <ul className="olympus-users">
         {directory.users.map(user => <li key={user.id}>
-          <div><strong>{user.username}</strong><small>{user.role === "admin" ? "Administrador" : "Usuario"}</small></div>
+          <div><strong>{user.username}</strong>
+            <small>{user.display_name ?? (user.role === "admin" ? "Administrador" : "Usuario")}</small>
+            {user.email && <small>{user.email}{user.country && ` · ${user.country}`}</small>}
+          </div>
           <StatusTag tone={user.status === "active" ? "good" : "neutral"}>{labels[user.status]}</StatusTag>
           {user.role === "admin" ? (
             <button disabled={busy} onClick={() => void mutate(

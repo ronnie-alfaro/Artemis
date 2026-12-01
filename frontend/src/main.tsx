@@ -1,4 +1,5 @@
 import { AccountSignIn, type AccountIdentity } from "./AccountSignIn";
+import { AccountSignup } from "./AccountSignup";
 import { ChannelConfiguration } from "./ChannelConfiguration";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -223,6 +224,7 @@ export function App() {
   };
   if (!authChecked) return <main className="boot-screen"><img src="/images/arty_final.png" alt="Artemis"/><p>Conectando tus herramientas…</p></main>;
   if (authUnavailable) return <main className="boot-screen"><p>No se pudo comprobar el acceso a Artemis.</p><button onClick={() => window.location.reload()}>Reintentar</button></main>;
+  if (accountLogin && /^\/signup\/?$/.test(window.location.pathname)) return <AccountSignup/>;
   if (accountLogin && !identity) return <AccountSignIn onAuthenticated={setIdentity}/>;
   if (authRequired && !accountLogin && !authenticated) return <SignIn onAuthenticated={() => setAuthenticated(true)}/>;
   const inOlympus = route.view === "Olympus" || route.view === "OlympusTasks" || (accountLogin && isAdminView(route));

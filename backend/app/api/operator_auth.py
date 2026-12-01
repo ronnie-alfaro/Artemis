@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import cast
@@ -9,13 +10,21 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from app.infrastructure.operator_auth import DIRECTORY_SCHEMA, SESSION_SECONDS, OperatorAuth
+from app.infrastructure.operator_auth import (
+    DIRECTORY_SCHEMA,
+    SESSION_SECONDS,
+    SIGNUP_SCHEMA,
+    OperatorAuth,
+)
 
 COOKIE = "__Host-artemis_session"
 STATUS = "/api/v1/auth/status"
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
+SIGNUP = "/api/v1/auth/signup"
+SIGNUP_COUNTRY = "/api/v1/auth/signup/country"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
@@ -46,6 +55,7 @@ async def operator_auth_lifespan(app: FastAPI) -> AsyncIterator[None]:
         ):
             raise RuntimeError("Prepara primero la cuenta ronnie.")
         await store.pool.execute(DIRECTORY_SCHEMA)
+        await store.pool.execute(SIGNUP_SCHEMA)
         app.state.operator_origin = origin
         app.state.operator_auth = store
         yield
@@ -82,12 +92,17 @@ def auth_response(content: dict[str, object], status: int = 200) -> JSONResponse
     return JSONResponse(content, status, headers={"Cache-Control": "no-store"})
 
 
-async def credentials(request: Request) -> tuple[str, str]:
+async def auth_body(request: Request) -> bytearray:
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > 4096:
             raise HTTPException(413, "Solicitud demasiado grande.")
         body.extend(chunk)
+    return body
+
+
+async def credentials(request: Request) -> tuple[str, str]:
+    body = await auth_body(request)
     try:
         data = json.loads(body)
         username, password = data["username"], data["password"]
@@ -100,7 +115,55 @@ async def credentials(request: Request) -> tuple[str, str]:
     raise HTTPException(400, "Solicitud de inicio de sesión inválida.")
 
 
+class Signup(BaseModel):
+    username: str = Field(pattern=r"^[a-z][a-z0-9_-]{2,31}$")
+    display_name: str = Field(min_length=1, max_length=80)
+    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    country: str = Field(pattern=r"^[A-Z]{2}$")
+    invitation: str = Field(min_length=8, max_length=80, pattern=r"^[A-Z0-9-]+$")
+
+
 def install_operator_auth(app: FastAPI) -> None:
+    @app.get(SIGNUP_COUNTRY)
+    async def signup_country(request: Request) -> JSONResponse:
+        if get_store(request) is None:
+            raise HTTPException(404)
+        # A country suggestion never authorizes access or validates an invitation.
+        hint = request.headers.get("cf-ipcountry", "").upper()
+        return auth_response({"country": hint if re.fullmatch(r"[A-Z]{2}", hint)
+                              and hint not in {"XX", "ZZ"} else None})
+
+    @app.post(SIGNUP)
+    async def signup(request: Request) -> JSONResponse:
+        store = get_store(request)
+        if store is None:
+            raise HTTPException(404)
+        check_origin(request)
+        body = await auth_body(request)
+        try:
+            data = json.loads(body)
+            if isinstance(data, dict):
+                data = {key: value.strip() if isinstance(value, str) else value
+                        for key, value in data.items()}
+            payload = Signup.model_validate(data)
+            for text in (payload.display_name, payload.email):
+                text.encode("utf-8")
+                if any(ord(char) < 32 for char in text):
+                    raise ValueError("control character")
+        except (ValueError, RecursionError):
+            return auth_response({"detail": "Revisa los datos de tu personaje."}, 422)
+        result = await store.signup(
+            payload.username, payload.display_name, payload.email.lower(),
+            payload.country, payload.invitation,
+        )
+        if result == "invalid_invitation":
+            return auth_response(
+                {"detail": "El código de invitación es inválido o ya fue usado."}, 403,
+            )
+        if result == "duplicate":
+            return auth_response({"detail": "El usuario o el correo ya están registrados."}, 409)
+        return auth_response({"status": "pending"}, 201)
+
     @app.get(STATUS)
     async def auth_status(request: Request) -> JSONResponse:
         store = get_store(request)

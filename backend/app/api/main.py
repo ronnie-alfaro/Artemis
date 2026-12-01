@@ -42,6 +42,8 @@ from app.api.olympus import install_olympus
 from app.api.operator_auth import (
     LOGIN,
     LOGOUT,
+    SIGNUP,
+    SIGNUP_COUNTRY,
     STATUS,
     get_store,
     install_operator_auth,
@@ -670,7 +672,8 @@ def create_app() -> FastAPI:
         headers = {"x-request-id": request_id}
         if controlled:
             headers["Cache-Control"] = "no-store"
-        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT}
+        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT,
+                        SIGNUP, SIGNUP_COUNTRY}
         if (
             controlled
             and (require_api_auth() or store is not None or admin_token)

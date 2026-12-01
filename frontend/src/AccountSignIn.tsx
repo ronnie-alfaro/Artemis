@@ -58,6 +58,7 @@ export function AccountSignIn({ onAuthenticated }: {
           </button>
         </form>
         {error && <p role="alert">{error}</p>}
+        <a className="signup-entry" href="/signup">Tengo una invitación</a>
       </section>
     </main>
   );

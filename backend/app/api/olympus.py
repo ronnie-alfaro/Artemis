@@ -79,8 +79,10 @@ def install_olympus(app: FastAPI) -> None:
     async def users(request: Request) -> JSONResponse:
         store = await administrator(request)
         users = await store.pool.fetch(
-            """SELECT id, username, role, 'active' AS status FROM artemis_users
-               UNION ALL SELECT id, username, 'user', status FROM artemis_pending_users
+            """SELECT id, username, role, 'active' AS status, NULL::text AS display_name,
+                      NULL::text AS email, NULL::text AS country FROM artemis_users
+               UNION ALL SELECT id, username, 'user', status, display_name, email, country::text
+               FROM artemis_pending_users
                ORDER BY role, username"""
         )
         events = await store.pool.fetch(
