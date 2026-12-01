@@ -260,7 +260,8 @@ it("resume las conexiones y los recordatorios de una cuenta en Inicio", async ()
   });
 
   render(<App/>);
-  expect(await screen.findByRole("heading", { name: "Inicio", level: 1 })).toBeTruthy();
+  const heading = await screen.findByRole("heading", { name: "Inicio", level: 1 });
+  expect(within(heading.parentElement!).queryByRole("img")).toBeNull();
   const connections = screen.getByRole("region", { name: "Conexiones" });
   expect(await within(connections).findByText("1 de 1 en marcha")).toBeTruthy();
   expect(within(connections).getByText("Sin configurar")).toBeTruthy();

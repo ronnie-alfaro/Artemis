@@ -42,7 +42,7 @@ function OverviewHeader({ account, health, navigate }: { account: boolean; healt
   return <header className="home-banner">
     <div className="home-banner-copy">
       <div className="home-title">
-        <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>
+        {!account && <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>}
         <h1>{account ? "Inicio" : "Consola de administración"}</h1>
       </div>
       <p>{account ? "Supervisa tus agentes, conexiones y próximos recordatorios." : "Revisa las integraciones, los avisos y la actividad de Artemis."}</p>
