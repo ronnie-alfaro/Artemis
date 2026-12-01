@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from app.domain.image_reply import ImageReply
 from app.infrastructure.context_store import SCHEMA, ContextStore
 
 DEFAULT_PROVIDERS = ["codex", "agy"]
@@ -69,6 +70,7 @@ class BridgeStore:
                 due_at timestamptz NOT NULL DEFAULT now(),
                 lease uuid, delivered_at timestamptz
             );
+            ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS image jsonb;
         """)
 
         await self.pool.execute(SCHEMA)
@@ -129,7 +131,7 @@ class BridgeStore:
 
     async def finish(
         self, row: asyncpg.Record, reply: str, provider: str | None,
-        *, context_results: list[dict[str, str]] | None = None,
+        *, context_results: list[dict[str, str]] | None = None, image: ImageReply | None = None,
     ) -> None:
         await self.pool.execute("""
             WITH completed AS (
@@ -140,8 +142,9 @@ class BridgeStore:
                     decision=NULL, lease=NULL, lease_until=NULL
                 WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id
             )
-            INSERT INTO bridge_outbox (turn_id) SELECT id FROM completed
-        """, row["id"], row["lease"], reply, provider, json.dumps(context_results or []))
+            INSERT INTO bridge_outbox (turn_id, image) SELECT id, $6::jsonb FROM completed
+        """, row["id"], row["lease"], reply, provider, json.dumps(context_results or []),
+            image.model_dump_json() if image is not None else None)
 
     async def history(self, row: asyncpg.Record) -> list[dict[str, str]]:
         previous = await self.pool.fetch("""
@@ -204,6 +207,7 @@ class BridgeStore:
         await self.pool.execute("""
             UPDATE bridge_outbox SET next_chunk=$3,
                 delivered_at=CASE WHEN $4 THEN now() ELSE NULL END,
+                image=CASE WHEN $4 THEN NULL ELSE image END,
                 due_at=now(), lease=NULL
             WHERE turn_id=$1 AND lease=$2
         """, row["turn_id"], row["lease"], count, done)

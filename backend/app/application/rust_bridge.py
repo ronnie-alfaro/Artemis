@@ -25,6 +25,7 @@ from app.application.whatsapp_formatting import whatsapp_chunks
 from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
+from app.domain.image_reply import IMAGE_REPLY_CAPABILITY, IMAGE_REPLY_SKILL, ImageReply
 from app.domain.models import Channel, ChatResponse, IncomingMessage, utcnow
 from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.infrastructure.conversation_bridge import BridgeSettings, BridgeStore, TurnPayload
@@ -218,6 +219,9 @@ class RustBridge:
         skills = [skill for skill in payload["skills"] if skill["capability"] in allowed]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
+        if row["channel"] == "whatsapp":
+            skills.append(IMAGE_REPLY_SKILL)
+            assigned_skills.append(IMAGE_REPLY_CAPABILITY)
         order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
@@ -348,7 +352,18 @@ class RustBridge:
         allowed = await runtime.capabilities()
         decision = json.loads(row["decision"])
         capability, command = decision["capability"], decision["command"].strip()
-        if capability not in allowed or capability not in {
+        if (capability == IMAGE_REPLY_CAPABILITY and row["channel"] == "whatsapp"
+                and len(observations) < 4):
+            try:
+                image = ImageReply.model_validate_json(command)
+            except ValidationError:
+                result = "No se pudo adjuntar la imagen: la URL o el pie de foto no son válidos."
+            else:
+                await self.store.finish(
+                    row, image.caption, row["provider"], image=image,
+                )
+                return
+        elif capability not in allowed or capability not in {
             skill["capability"] for skill in payload["skills"]
         } or len(observations) >= 4:
             result = "La habilidad solicitada no está disponible para este turno."
@@ -442,6 +457,11 @@ class RustBridge:
         )
         if runtime is None or recipient is None:
             await self.store.postpone_delivery(row)
+            return True
+        if row.get("image"):
+            image = ImageReply.model_validate_json(row["image"])
+            await asyncio.wait_for(runtime.send_image_notification(recipient, image), timeout=42)
+            await self.store.delivery_progress(row, 1, True)
             return True
         chunks = whatsapp_chunks(row["reply"], 3400)
         count = row["next_chunk"]
