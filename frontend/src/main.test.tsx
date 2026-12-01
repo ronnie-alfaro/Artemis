@@ -468,9 +468,15 @@ it("crea un agente y conecta su propio bot de Telegram desde el asistente", asyn
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
   fireEvent.click(within(nav).getByRole("button", { name: "Agentes" }));
   expect(await screen.findByRole("option", { name: "Artemis · WhatsApp, Telegram" })).toBeTruthy();
+  const summary = screen.getByRole("region", { name: "Resumen de agentes" });
+  expect(within(summary).getByText("Agentes registrados").parentElement?.textContent).toBe("Agentes registrados1");
+  expect(within(summary).getByText("Canales activos").parentElement?.textContent).toBe("Canales activos0");
   const settings = screen.getByRole("group", { name: "Configuración del agente" });
   expect(within(settings).queryByRole("button", { name: "PERSONA" })).toBeNull();
-  fireEvent.change(screen.getByLabelText("Nombre del nuevo agente"), { target: { value: "Hoth" } });
+  const name = screen.getByLabelText("Nombre del nuevo agente");
+  fireEvent.click(screen.getByRole("button", { name: "Nuevo agente" }));
+  expect(document.activeElement).toBe(name);
+  fireEvent.change(name, { target: { value: "Hoth" } });
   fireEvent.click(screen.getByRole("button", { name: "Crear agente" }));
   const wizard = await screen.findByRole("region", { name: "Agregar canal" });
   fireEvent.click(within(wizard).getByRole("button", { name: "Telegram" }));

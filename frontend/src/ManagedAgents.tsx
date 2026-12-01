@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentSkillsEditor, type AgentChannel } from "./Agents";
 import { apiFetch } from "./api";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
+import { DashboardHeader, DashboardMetrics } from "./Dashboard";
 import { PersonaEditor } from "./Persona";
 import { agentPersonaPath, type MascotPersona } from "./pixel/useMascotPersona";
 import { Icon, PageHeader, StatusTag } from "./ui";
@@ -118,6 +119,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const [revision, setRevision] = useState(0);
   const [localId, setLocalId] = useState("");
   const [name, setName] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [assigning, setAssigning] = useState(false);
@@ -147,6 +149,8 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const selected = directory?.agents.find(agent => agent.id === (agentId ?? channelAgent ?? localId))
     ?? directory?.agents[0];
   const memberships = directory?.connections.filter(connection => connection.agent_id === selected?.id) ?? [];
+  const assignedAgents = new Set(directory?.connections.map(connection => connection.agent_id));
+  const availableConnections = directory?.connections.filter(connection => connection.agent_id !== selected?.id) ?? [];
 
   function choose(id?: string) {
     setFeedback(undefined);
@@ -235,59 +239,85 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     }
   }
 
-  return <>
-    <PageHeader eyebrow={mode === "agents" ? "IDENTIDADES Y CONVERSACIONES" : "FICHA DE PERSONAJE"}
-      title={mode === "agents" ? "Agentes" : "PERSONA"}/>
-    {!directory && !loadError && <p role="status">Cargando agentes…</p>}
-    {loadError && <p role="alert">No se pudo cargar el directorio de agentes. <button onClick={reload}>Reintentar</button></p>}
-    {directory && <section className="panel managed-agent-controls">
-      <label>Agente
-        <select value={selected?.id ?? ""} disabled={deleting} onChange={event => choose(event.target.value)}>
-          {!selected && <option value="">Todavía no hay agentes</option>}
-          {directory.agents.map(agent => {
-            const channels = directory.connections.filter(item => item.agent_id === agent.id)
-              .map(item => channelLabels[item.provider]).join(", ");
-            return <option key={agent.id} value={agent.id}>
-              {agent.name}{channels ? ` · ${channels}` : " · Sin canal"}
-            </option>;
-          })}
-        </select>
-      </label>
-      {mode === "agents" && <form onSubmit={event => { event.preventDefault(); void create(); }}>
-        <label>Nombre del nuevo agente
-          <input required maxLength={64} value={name} onChange={event => setName(event.target.value)}/>
-        </label>
-        <button className="primary" disabled={!name.trim() || creating || deleting}>{creating ? "Creando…" : "Crear agente"}</button>
-      </form>}
-    </section>}
+  const selector = directory && <label>Agente
+    <select value={selected?.id ?? ""} disabled={deleting} onChange={event => choose(event.target.value)}>
+      {!selected && <option value="">Todavía no hay agentes</option>}
+      {directory.agents.map(agent => {
+        const channels = directory.connections.filter(item => item.agent_id === agent.id)
+          .map(item => channelLabels[item.provider]).join(", ");
+        return <option key={agent.id} value={agent.id}>
+          {agent.name}{channels ? ` · ${channels}` : " · Sin canal"}
+        </option>;
+      })}
+    </select>
+  </label>;
+  const loading = !directory && !loadError && <p role="status">Cargando agentes…</p>;
+  const error = loadError && <p role="alert">No se pudo cargar el directorio de agentes. <button onClick={reload}>Reintentar</button></p>;
+
+  if (mode === "persona") return <>
+    <PageHeader eyebrow="FICHA DE PERSONAJE" title="PERSONA"/>
+    {loading}{error}
+    {selector && <section className="panel managed-agent-controls">{selector}</section>}
+    {selected && <PersonaEditor key={selected.id} agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
+  </>;
+
+  return <div className="home-dashboard agents-dashboard">
+    <DashboardHeader title="Agentes" description="Gestiona tus agentes, sus habilidades y sus conexiones con WhatsApp y Telegram.">
+      {directory && <button type="button" className="home-primary" onClick={() => nameInput.current?.focus()}>
+        Nuevo agente <Icon name="arrow" size={16}/>
+      </button>}
+    </DashboardHeader>
+    {loading}{error}
+    {directory && <>
+      <DashboardMetrics label="Resumen de agentes" metrics={[
+        { icon: "agents", label: "Agentes registrados", value: String(directory.agents.length) },
+        { icon: "channels", label: "Canales activos", value: String(directory.connections.filter(item => item.enabled && item.running).length) },
+        { icon: "clock", label: "Agentes sin canal", value: String(directory.agents.filter(agent => !assignedAgents.has(agent.id)).length) },
+      ]}/>
+      <div className="home-columns">
+        <section className="home-card managed-agent-controls" aria-labelledby="agent-directory-heading">
+          <div className="home-card-heading"><h2 id="agent-directory-heading">Directorio</h2><span className="home-icon"><Icon name="agents"/></span></div>
+          {selector}
+        </section>
+        <section className="home-card managed-agent-controls" aria-labelledby="agent-create-heading">
+          <div className="home-card-heading"><h2 id="agent-create-heading">Crear un agente</h2><span className="home-icon"><Icon name="edit"/></span></div>
+          <form onSubmit={event => { event.preventDefault(); void create(); }}>
+            <label>Nombre del nuevo agente
+              <input ref={nameInput} required maxLength={64} value={name} onChange={event => setName(event.target.value)}/>
+            </label>
+            <button className="primary" disabled={!name.trim() || creating || deleting}>{creating ? "Creando…" : "Crear agente"}</button>
+          </form>
+        </section>
+      </div>
+    </>}
     {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>}
     {selected && directory && <>
-      {mode === "agents" && <header className="managed-agent-heading">
-        <div className="managed-agent-identity">
-          <h2>{selected.name}</h2>
-          <div className="managed-agent-badges">
-            {memberships.map(item => <StatusTag key={`${item.provider}:${item.connection_name}`} tone={item.running ? "good" : "neutral"}>
-              {channelLabels[item.provider]}
-            </StatusTag>)}
-            {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
+      <section className="home-card managed-agent-workspace" aria-label="Agente seleccionado">
+        <header className="managed-agent-heading">
+          <div className="managed-agent-identity">
+            <div className="managed-agent-name"><span className="home-icon"><Icon name="agents"/></span><h2>{selected.name}</h2></div>
+            <div className="managed-agent-badges">
+              {memberships.map(item => <StatusTag key={`${item.provider}:${item.connection_name}`} tone={item.running ? "good" : "neutral"}>
+                {channelLabels[item.provider]}
+              </StatusTag>)}
+              {!memberships.length && <StatusTag tone="neutral">Sin canal</StatusTag>}
+            </div>
           </div>
+          <div className="managed-agent-delete">
+            <button disabled={deleting || creating || assigning || memberships.length > 0}
+              aria-describedby={memberships.length ? "agent-delete-help" : undefined}
+              onClick={() => void deleteSelected()}>{deleting ? "Eliminando…" : "Eliminar agente"}</button>
+            {memberships.length > 0 && <small id="agent-delete-help">Reasigna los canales a otro agente antes de eliminarlo.</small>}
+          </div>
+        </header>
+        <div className="agent-switch" role="group" aria-label="Configuración del agente">
+          <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}><Icon name="skills" size={17}/>Habilidades</button>
+          <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}><Icon name="channels" size={17}/>Canales</button>
         </div>
-        <div className="managed-agent-delete">
-          <button disabled={deleting || creating || assigning || memberships.length > 0}
-            aria-describedby={memberships.length ? "agent-delete-help" : undefined}
-            onClick={() => void deleteSelected()}>{deleting ? "Eliminando…" : "Eliminar agente"}</button>
-          {memberships.length > 0 && <small id="agent-delete-help">Reasigna los canales a otro agente antes de eliminarlo.</small>}
-        </div>
-      </header>}
-      {mode === "agents" && <div className="agent-switch" role="group" aria-label="Configuración del agente">
-        <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>Habilidades</button>
-        <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}>Canales</button>
-      </div>}
-      {mode === "agents" && tab === "skills" && <AgentSkillsEditor key={selected.id}
+      </section>
+      {tab === "skills" && <AgentSkillsEditor key={selected.id}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}
-      {mode === "persona" && <PersonaEditor key={selected.id}
-        agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
-      {mode === "agents" && tab === "channels" && <>
+      {tab === "channels" && <>
         {wizard && <ChannelWizard key={selected.id} agent={selected} close={() => setWizard(false)}
           onCreated={connection => {
             setDirectory(previous => previous && { ...previous, connections: [...previous.connections, connection] });
@@ -295,19 +325,20 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
             setFeedback({ message: `${channelLabels[connection.provider]} se conectó a ${selected.name}.` });
             reload();
           }}/>}
-        <section className="panel managed-channels">
+        <section className="home-card managed-channels">
           <header className="managed-channels-heading">
             <h3>Canales de {selected.name}</h3>
             {!wizard && <button className="primary" disabled={deleting} onClick={() => setWizard(true)}>Agregar canal</button>}
           </header>
+          {!memberships.length && <p className="home-empty">Este agente aún no tiene canales asignados.</p>}
           {memberships.map(item => <article key={`${item.provider}:${item.connection_name}`}>
             <div><strong>{channelLabels[item.provider]}</strong>
               <small>{item.connection_name} · {channelStatus(item, true)}</small>
             </div>
           </article>)}
-          <details>
+          {availableConnections.length > 0 && <details>
             <summary>Asignar una conexión existente</summary>
-            {directory.connections.filter(item => item.agent_id !== selected.id).map(item => {
+            {availableConnections.map(item => {
               const owner = directory.agents.find(agent => agent.id === item.agent_id);
               return <article key={`${item.provider}:${item.connection_name}`}>
                 <div><strong>{channelLabels[item.provider]}</strong>
@@ -318,8 +349,8 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
                 </button>
               </article>;
             })}
-          </details>
-          <button className="text-button" onClick={onConnections}>Gestionar conexiones principales</button>
+          </details>}
+          <button className="home-link" onClick={onConnections}>Gestionar conexiones principales <Icon name="arrow" size={16}/></button>
         </section>
         {memberships.filter(item => item.running).map(item => <section className="panel skill-binding"
           key={`${item.provider}:${item.connection_name}`}>
@@ -330,5 +361,5 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
         <ConversationBridgeSettings apiFetch={apiFetch} onSaved={() => setBridgeRevision(value => value + 1)}/>
       </>}
     </>}
-  </>;
+  </div>;
 }

@@ -1,4 +1,4 @@
-.app-main.app-main-home {
+.app-main.app-main-dashboard {
   background-image: none;
 }
 
@@ -80,7 +80,7 @@
   background: var(--home-card);
   box-shadow: var(--home-shadow);
 }
-.home-dashboard :is(.home-metric, .home-shortcut):hover {
+.home-dashboard :is(button.home-metric, .home-shortcut):hover {
   border-color: var(--blue);
   background: var(--surface-raised);
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
-import { Icon, StatusTag, type IconName } from "./ui";
-import "./overview.css";
+import { DashboardHeader, DashboardMetrics } from "./Dashboard";
+import { Icon, StatusTag } from "./ui";
 
 type Navigate = (view: "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Persona" | "Webhooks", tool?: "notifications" | "reminders") => void;
 type Health = "checking" | "online" | "offline";
@@ -39,34 +39,14 @@ async function fetchOverview<T>(path: string, signal?: AbortSignal): Promise<T> 
 }
 
 function OverviewHeader({ account, health, navigate }: { account: boolean; health: Health; navigate: Navigate }) {
-  return <header className="home-banner">
-    <div className="home-banner-copy">
-      <div className="home-title">
-        {!account && <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>}
-        <h1>{account ? "Inicio" : "Consola de administración"}</h1>
-      </div>
-      <p>{account ? "Supervisa tus agentes, conexiones y próximos recordatorios." : "Revisa las integraciones, los avisos y la actividad de Artemis."}</p>
-    </div>
-    <div className="home-banner-actions">
-      <StatusTag tone={health === "online" ? "good" : health === "offline" ? "warn" : "neutral"}>
-        {health === "online" ? "Sistema en línea" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}
-      </StatusTag>
-      <button className="home-primary" onClick={() => navigate("Agents")}>Gestionar agentes <Icon name="arrow" size={16}/></button>
-    </div>
-  </header>;
-}
-
-type Metric = { icon: IconName; label: string; value: string; note: string; action: () => void };
-
-function OverviewMetrics({ metrics }: { metrics: Metric[] }) {
-  return <section className="home-metrics" aria-label="Resumen del sistema">
-    {metrics.map(({ icon, label, value, note, action }) => <button className="home-metric" key={label} onClick={action}>
-      <span className="home-metric-top"><span className="home-icon"><Icon name={icon}/></span><Icon name="arrow" size={16}/></span>
-      <span className="home-metric-label">{label}</span>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </button>)}
-  </section>;
+  return <DashboardHeader title={account ? "Inicio" : "Consola de administración"}
+    description={account ? "Supervisa tus agentes, conexiones y próximos recordatorios." : "Revisa las integraciones, los avisos y la actividad de Artemis."}
+    image={!account && <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>}>
+    <StatusTag tone={health === "online" ? "good" : health === "offline" ? "warn" : "neutral"}>
+      {health === "online" ? "Sistema en línea" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}
+    </StatusTag>
+    <button className="home-primary" onClick={() => navigate("Agents")}>Gestionar agentes <Icon name="arrow" size={16}/></button>
+  </DashboardHeader>;
 }
 
 function Upcoming({ reminders, loading, navigate }: { reminders: Reminder[] | null; loading: boolean; navigate: Navigate }) {
@@ -108,7 +88,7 @@ export function AccountOverview({ health, navigate }: { health: Health; navigate
   const connections = directory?.connections.filter(connection => connection.enabled && connection.running).length;
   return <div className="home-dashboard">
     <OverviewHeader account health={health} navigate={navigate}/>
-    <OverviewMetrics metrics={[
+    <DashboardMetrics metrics={[
       { icon: "agents", label: "Agentes", value: String(directory?.agents.length ?? "—"),
         note: directory ? "En tu directorio" : unavailable, action: () => navigate("Agents") },
       { icon: "channels", label: "Conexiones activas", value: String(connections ?? "—"),
@@ -214,7 +194,7 @@ export function Overview({ health, navigate }: { health: Health; navigate: Navig
   const pending = snapshot.events?.filter(event => ["pending", "sending", "retry"].includes(event.whatsapp_status)).length;
   return <div className="home-dashboard">
     <OverviewHeader account={false} health={health} navigate={navigate}/>
-    <OverviewMetrics metrics={[
+    <DashboardMetrics metrics={[
       { icon: "skills", label: "Habilidades configuradas", value: verified ? `${configured} / ${serviceCount}` : "—",
         note: verified < serviceCount ? "Verificación parcial" : "Integraciones disponibles", action: () => navigate("Skills") },
       { icon: "clock", label: "Recordatorios activos", value: String(activeReminders ?? "—"),

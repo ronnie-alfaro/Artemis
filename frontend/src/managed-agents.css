@@ -75,6 +75,57 @@
 }
 .managed-channels > details { margin-top: 20px; }
 
+.agents-dashboard .managed-agent-controls {
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 14px;
+}
+.agents-dashboard .managed-agent-controls label { flex: 1; }
+.agents-dashboard .managed-agent-controls :is(input, select, button) { min-height: 42px; }
+.agents-dashboard .managed-agent-controls :is(input, select) { min-width: 0; }
+.agents-dashboard .managed-agent-controls input { background: var(--surface); }
+.agents-dashboard .managed-agent-controls .primary {
+  border-radius: 8px;
+  background: var(--blue);
+  color: var(--surface);
+}
+.agents-dashboard .managed-agent-controls .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 88%, var(--text));
+}
+.agents-dashboard .managed-agent-heading { margin: 0; }
+.managed-agent-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.managed-agent-name h2 { font-size: 22px; }
+.agents-dashboard .managed-agent-workspace .agent-switch {
+  gap: 10px;
+  margin: 0;
+}
+.managed-agent-workspace .managed-agent-heading + .agent-switch {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--home-line);
+}
+.agents-dashboard .agent-switch button { border-radius: 8px; }
+.agents-dashboard .agent-switch button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--blue) 10%, var(--home-card));
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.agents-dashboard .status-tag { border-radius: 999px; }
+.agents-dashboard .managed-agent-delete button {
+  border-radius: 8px;
+  color: var(--warn);
+}
+.agents-dashboard .managed-channels .home-link { margin-top: 16px; }
+.app-shell .agents-dashboard .panel {
+  margin-top: 0;
+  border-color: var(--home-line);
+  border-radius: 14px;
+  background: var(--home-card);
+  box-shadow: var(--home-shadow);
+}
+.agents-dashboard .agent-profile > h2 { font-size: 19px; }
+.app-shell .agents-dashboard .agent-profile > .panel + .panel { margin-top: 16px; }
+
 @media (max-width: 680px) {
   .managed-agent-controls,
   .managed-agent-controls form,

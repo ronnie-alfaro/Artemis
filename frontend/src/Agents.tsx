@@ -1,7 +1,8 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
-import { PageHeader as Header, List } from "./ui";
+import { DashboardHeader } from "./Dashboard";
+import { List } from "./ui";
 type Props = { apiFetch: (path: string, init?: RequestInit) => Promise<Response> };
 export type AgentChannel = "whatsapp" | "telegram";
 type WhatsAppChannelStatus = {
@@ -143,16 +144,17 @@ export function Agents({ apiFetch, channel, onChannelChange }: Props & {
   onChannelChange: (channel: AgentChannel) => void;
 }) {
   const [bridgeRevision, setBridgeRevision] = useState(0);
-  return <>
-    <Header eyebrow="IDENTIDADES Y CONVERSACIONES" title="Agentes"
-      description="Configura las habilidades de cada agente."/>
-    <div className="agent-switch" role="group" aria-label="Canal del agente">
-      <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => onChannelChange("whatsapp")}>WhatsApp</button>
-      <button type="button" aria-pressed={channel === "telegram"} onClick={() => onChannelChange("telegram")}>Telegram</button>
-    </div>
+  return <div className="home-dashboard agents-dashboard">
+    <DashboardHeader title="Agentes" description="Gestiona las habilidades de tus agentes de WhatsApp y Telegram."/>
+    <section className="home-card managed-agent-workspace" aria-label="Canales disponibles">
+      <div className="agent-switch" role="group" aria-label="Canal del agente">
+        <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => onChannelChange("whatsapp")}>WhatsApp</button>
+        <button type="button" aria-pressed={channel === "telegram"} onClick={() => onChannelChange("telegram")}>Telegram</button>
+      </div>
+    </section>
     <div hidden={channel !== "whatsapp"}><ChannelAgent apiFetch={apiFetch} channel="whatsapp" bridgeRevision={bridgeRevision}/></div>
     <div hidden={channel !== "telegram"}><ChannelAgent apiFetch={apiFetch} channel="telegram" bridgeRevision={bridgeRevision}/></div>
     <ConversationBridgeSettings apiFetch={apiFetch}
       onSaved={() => setBridgeRevision(revision => revision + 1)}/>
-  </>;
+  </div>;
 }
