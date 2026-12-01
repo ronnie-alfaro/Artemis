@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from io import BytesIO
 from typing import Any
 
 import httpx
 from PIL import Image
 
+from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.domain.models import OutgoingMessage
 from app.domain.whatsapp import (
@@ -15,6 +17,7 @@ from app.domain.whatsapp import (
     WhatsAppSettings,
     WhatsAppUpdateBatch,
 )
+from app.infrastructure.chart_renderer import render_chart
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png"}
@@ -102,8 +105,15 @@ class HttpWhatsAppClient:
                 "WhatsApp devolvió una respuesta de envío no válida"
             ) from error
 
-    async def send_image(self, recipient_id: str, image: ImageReply) -> None:
-        data, mime, extension = await self._fetch_reply_image(image)
+    async def send_image(self, recipient_id: str, image: ImageReply | ChartReply) -> None:
+        if isinstance(image, ChartReply):
+            try:
+                data = await asyncio.to_thread(render_chart, image)
+            except (ValueError, RuntimeError, OSError):
+                raise WhatsAppTransportError("No se pudo generar el gráfico") from None
+            mime, extension = "image/png", "png"
+        else:
+            data, mime, extension = await self._fetch_reply_image(image)
         uploaded = await self._request(
             "POST", "/media",
             data={"messaging_product": "whatsapp", "type": mime},

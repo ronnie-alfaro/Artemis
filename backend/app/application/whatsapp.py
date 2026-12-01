@@ -11,6 +11,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from app.application.image_ingestion import ImageIngestion, ImageUnavailable
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.domain.models import (
     Channel,
@@ -165,7 +166,9 @@ class WhatsAppAgentRuntime:
                     recipient_id, message.model_copy(update={"content": chunk})
                 )
 
-    async def send_image_notification(self, recipient_id: str, image: ImageReply) -> None:
+    async def send_image_notification(
+        self, recipient_id: str, image: ImageReply | ChartReply,
+    ) -> None:
         send_image = getattr(self._client, "send_image", None)
         if send_image is not None and self._channel_name == "whatsapp":
             try:
@@ -174,10 +177,12 @@ class WhatsAppAgentRuntime:
                 return
             except (WhatsAppTransportError, TimeoutError):
                 logger.warning("No se pudo adjuntar una imagen de WhatsApp")
-        await self.send_notification(
-            recipient_id,
-            f"{image.caption}\n\nImagen disponible mediante enlace: {image.url}".strip(),
-        )
+        if isinstance(image, ChartReply):
+            description = image.caption or image.title
+            fallback = f"{description}\n\nNo se pudo adjuntar el gráfico."
+        else:
+            fallback = f"{image.caption}\n\nImagen disponible mediante enlace: {image.url}"
+        await self.send_notification(recipient_id, fallback.strip())
 
     async def run_once(self) -> None:
         purge = getattr(self._state, "purge_expired_images", None)

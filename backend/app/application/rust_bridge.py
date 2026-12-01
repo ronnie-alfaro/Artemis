@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import asyncpg
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from app.application.channels import ChannelController
 from app.application.context_builder import ContextSource, redact
@@ -22,6 +22,7 @@ from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply
 from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
@@ -37,6 +38,9 @@ UNCERTAIN = "Una acción anterior quedó sin verificar. Comprueba su resultado a
 _MEMORY_COMMAND = "recordar automáticamente "
 _MEMORY_QUEUED = "Recuerdo en cola."
 _MEMORY_SKIPPED = "No se añadió un recuerdo automático."
+_CHART_SOURCE_SKILLS = {USGS_CAPABILITY, CURIOSITY_CAPABILITY}
+_IMAGE_CONTRACTS = {IMAGE_REPLY_CAPABILITY: ImageReply, CHART_CAPABILITY: ChartReply}
+_OUTBOX_IMAGE = TypeAdapter(ImageReply | ChartReply)
 
 INSTRUCTIONS = (
     "Eres el asistente de Artemis. Sigue la PERSONA para el tono. Devuelve solamente un objeto "
@@ -47,6 +51,10 @@ INSTRUCTIONS = (
     "puedes hacer. Para pedir una ejecución usa exclusivamente los contratos de skills. "
     "Si el usuario solicita explícitamente delegar una tarea a una habilidad y su contrato "
     "está disponible, envíale la petición con el alcance y las restricciones del usuario. "
+    "Si se pide un gráfico y charts.render está disponible, úsalo con los datos de la "
+    "petición, el historial o las observaciones de la habilidad que consultaste. "
+    f"Cuando consultes {USGS_CAPABILITY} o {CURIOSITY_CAPABILITY} para alimentar ese gráfico, "
+    "pon exactamente charts.render en reply para que su resultado vuelva como observación. "
     "Para una acción futura solicitada por el usuario usa reminders.schedule si está disponible. "
     "Programa la acción con su disparador y espera el resultado del registro antes de confirmarla. "
     "Si faltan datos del disparador o el contrato, responde sin ejecutar la acción de inmediato. "
@@ -220,8 +228,8 @@ class RustBridge:
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
         if row["channel"] == "whatsapp":
-            skills.append(IMAGE_REPLY_SKILL)
-            assigned_skills.append(IMAGE_REPLY_CAPABILITY)
+            skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
+            assigned_skills.extend(_IMAGE_CONTRACTS)
         order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
@@ -352,15 +360,20 @@ class RustBridge:
         allowed = await runtime.capabilities()
         decision = json.loads(row["decision"])
         capability, command = decision["capability"], decision["command"].strip()
-        if (capability == IMAGE_REPLY_CAPABILITY and row["channel"] == "whatsapp"
+        if (capability in _IMAGE_CONTRACTS and row["channel"] == "whatsapp"
                 and len(observations) < 4):
             try:
-                image = ImageReply.model_validate_json(command)
+                image = _IMAGE_CONTRACTS[capability].model_validate_json(command)
             except ValidationError:
-                result = "No se pudo adjuntar la imagen: la URL o el pie de foto no son válidos."
+                result = (
+                    "El gráfico requiere un título y valores numéricos por cada etiqueta."
+                    if capability == CHART_CAPABILITY else
+                    "No se pudo adjuntar la imagen: la URL o el pie de foto no son válidos."
+                )
             else:
                 await self.store.finish(
-                    row, image.caption, row["provider"], image=image,
+                    row, image.caption or (image.title if isinstance(image, ChartReply) else ""),
+                    row["provider"], image=image,
                 )
                 return
         elif capability not in allowed or capability not in {
@@ -405,9 +418,12 @@ class RustBridge:
                 await self.store.finish(row, UNCERTAIN, row["provider"])
                 return
             result = response.message.content
-        if capability in {
-            CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY,
-            "antigravity.assistant", "codex.assistant",
+        keep_for_chart = (
+            row["channel"] == "whatsapp" and capability in _CHART_SOURCE_SKILLS
+            and decision.get("reply") == CHART_CAPABILITY and len(observations) < 3
+        )
+        if not keep_for_chart and capability in {
+            *_CHART_SOURCE_SKILLS, REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
         }:
             await self.store.finish(row, result, row["provider"])
             return
@@ -459,7 +475,7 @@ class RustBridge:
             await self.store.postpone_delivery(row)
             return True
         if row.get("image"):
-            image = ImageReply.model_validate_json(row["image"])
+            image = _OUTBOX_IMAGE.validate_json(row["image"])
             await asyncio.wait_for(runtime.send_image_notification(recipient, image), timeout=42)
             await self.store.delivery_progress(row, 1, True)
             return True

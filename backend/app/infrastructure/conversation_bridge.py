@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.infrastructure.context_store import SCHEMA, ContextStore
 
@@ -131,7 +132,8 @@ class BridgeStore:
 
     async def finish(
         self, row: asyncpg.Record, reply: str, provider: str | None,
-        *, context_results: list[dict[str, str]] | None = None, image: ImageReply | None = None,
+        *, context_results: list[dict[str, str]] | None = None,
+        image: ImageReply | ChartReply | None = None,
     ) -> None:
         await self.pool.execute("""
             WITH completed AS (
