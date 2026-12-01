@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AgentChannel } from "./Agents";
 import { apiFetch } from "./api";
+import { motionProfiles, personaMotion } from "./pixel/persona-motion";
+import { agentPersonaPath, type MascotPersona } from "./pixel/useMascotPersona";
 import { Icon, PageHeader } from "./ui";
 import "./persona.css";
 
@@ -96,17 +98,18 @@ function PersonaPortrait({ path, name }: { path: string; name: string }) {
   </div>;
 }
 
-export function PersonaEditor({ channel, label, agentId, onSaved }: {
+export function PersonaEditor({ channel, label, agentId, onSaved, mascot }: {
   channel?: AgentChannel;
   label: string;
   agentId?: string;
   onSaved?: () => void;
+  mascot?: MascotPersona;
 }) {
   const [profile, setProfile] = useState<Profile>();
   const [draft, setDraft] = useState({ name: "", description: "", confirmMemory: true });
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
-  const path = agentId ? `/api/v1/agent-directory/${encodeURIComponent(agentId)}/persona` : `/api/v1/persona/${channel}`;
+  const path = agentId ? agentPersonaPath(agentId) : `/api/v1/persona/${channel}`;
   const writePath = agentId ? path : `${path}/${encodeURIComponent(profile?.agent_name ?? "")}`;
 
   useEffect(() => {
@@ -155,6 +158,7 @@ export function PersonaEditor({ channel, label, agentId, onSaved }: {
       const value: Profile = await response.json();
       setProfile(value);
       onSaved?.();
+      mascot?.saved(path, value.persona);
       setDraft({ name: value.display_name ?? "", description: value.persona,
             confirmMemory: value.confirm_memory_changes ?? true });
       setStatus("PERSONA guardada. Se aplicará al próximo mensaje.");
@@ -166,6 +170,7 @@ export function PersonaEditor({ channel, label, agentId, onSaved }: {
   }
 
   if (!profile) return <p role="status">{status || "Cargando…"}</p>;
+  const animation = motionProfiles[personaMotion(profile.persona)];
 
   return <section className="persona-sheet" aria-label={`Ficha de ${profile.display_name ?? label}`}>
     <form onSubmit={save}>
@@ -195,8 +200,14 @@ export function PersonaEditor({ channel, label, agentId, onSaved }: {
             {!agentId && <><dt>Canal</dt><dd>{label}</dd></>}
             <dt>Agente</dt><dd>{agentId ? label : profile.agent_name}</dd>
           </dl>
-          <h2>Atributos</h2>
-          <p>Disponibles en una próxima iteración.</p>
+          {mascot && <>
+            <h2>Animación</h2>
+            <dl><dt>Estilo</dt><dd>{animation.label}</dd><dt>Gestos</dt><dd>{animation.gesture}</dd></dl>
+            {mascot.path === path ? <p>PERSONA activa en la animación.</p>
+              : <button type="button" disabled={saving} onClick={() => mascot.select(path, profile.persona)}>
+                Usar en la animación
+              </button>}
+          </>}
         </aside>
       </div>
       <div className="persona-confirmations">
@@ -220,7 +231,7 @@ export function PersonaEditor({ channel, label, agentId, onSaved }: {
   </section>;
 }
 
-export function Persona() {
+export function Persona({ mascot }: { mascot?: MascotPersona }) {
   const [channel, setChannel] = useState<AgentChannel>("whatsapp");
   return <>
     <PageHeader eyebrow="FICHA DE PERSONAJE" title="PERSONA"/>
@@ -228,6 +239,6 @@ export function Persona() {
       <button type="button" aria-pressed={channel === "whatsapp"} onClick={() => setChannel("whatsapp")}>WhatsApp</button>
       <button type="button" aria-pressed={channel === "telegram"} onClick={() => setChannel("telegram")}>Telegram</button>
     </div>
-    <PersonaEditor key={channel} channel={channel} label={channel === "whatsapp" ? "WhatsApp" : "Telegram"}/>
+    <PersonaEditor key={channel} channel={channel} label={channel === "whatsapp" ? "WhatsApp" : "Telegram"} mascot={mascot}/>
   </>;
 }

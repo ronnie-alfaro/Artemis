@@ -15,6 +15,7 @@ import { ManagedAgents } from "./ManagedAgents";
 import { Webhooks } from "./Webhooks";
 import { applyPreferences, readPreferences, UserSettings, type Preferences } from "./UserSettings";
 import { ArtemisMascot } from "./pixel/ArtemisMascot";
+import { useMascotPersona } from "./pixel/useMascotPersona";
 import { apiFetch } from "./api";
 import { Icon, PageHeader, StatusTag, type IconName } from "./ui";
 import "./styles.css";
@@ -165,6 +166,11 @@ export function App() {
   const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem("artemis_admin_token")));
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const mascotScope = authChecked && !authUnavailable
+    ? accountLogin ? (identity && `account:${identity.username}`) || undefined
+      : (!authRequired || authenticated) ? "workspace" : undefined
+    : undefined;
+  const mascot = useMascotPersona(mascotScope, accountLogin);
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
   useEffect(() => {
     void fetch("/api/v1/auth/status").then(async response => {
@@ -240,7 +246,7 @@ export function App() {
     Olympus: <Olympus/>,
     OlympusTasks: <OlympusTaskViewer/>,
     Overview: accountLogin ? <AccountOverview health={health} navigate={navigate}/> : <Overview health={health} navigate={navigate}/>,
-    Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel}
+    Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel} mascot={mascot}
       onSelectAgent={id => navigate("Agents", id)} onConnections={() => navigate("Channels")}/>
       : <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>,
     Skills: <Skills apiFetch={apiFetch}/>,
@@ -248,12 +254,12 @@ export function App() {
     Tools: <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}
         activeTool={route.tool ?? (accountLogin ? "reminders" : "notifications")}
         onSelectTool={tool => navigate("Tools", tool)}/>,
-    Persona: accountLogin ? <ManagedAgents mode="persona"/> : <Persona/>,
+    Persona: accountLogin ? <ManagedAgents mode="persona" mascot={mascot}/> : <Persona mascot={mascot}/>,
     Brain: <Brain/>,
     ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <UserSettings preferences={preferences} onChange={setPreferences}/>,
   };
-  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Mi espacio</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">
+  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"} motion={mascot.motion} reaction={mascot.reaction}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Mi espacio</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">
     {mainMenu.map(navButton)}
     {adminMenu.length > 0 && <div className="sidebar-admin" role="group" aria-label="Olympus">
       <div className="sidebar-admin-title"><Icon name="settings" size={13}/><span>Olympus</span></div>

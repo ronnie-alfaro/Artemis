@@ -173,10 +173,13 @@ describe("Artemis en español", () => {
     expect(confirmation).toHaveProperty("checked", true);
     fireEvent.click(confirmation);
     fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Capitana" } });
-    fireEvent.change(field, { target: { value: "Hablas como un pirata amable." } });
+    await screen.findByText("PERSONA activa en la animación.");
+    fireEvent.change(field, { target: { value: "Hablas como un pirata enérgico." } });
     fireEvent.click(within(field.closest("section")!).getByRole("button", { name: "Guardar PERSONA" }));
     await screen.findByText("PERSONA guardada. Se aplicará al próximo mensaje.");
-    expect(persona).toBe("Hablas como un pirata amable.");
+    expect(persona).toBe("Hablas como un pirata enérgico.");
+    expect(screen.getByText("Carrera rápida y saltos")).toBeTruthy();
+    expect(document.querySelector(".artemis-mascot")?.getAttribute("data-motion-profile")).toBe("energetic");
     expect(personaName).toBe("Capitana");
     expect(confirmMemoryChanges).toBe(false);
     expect(screen.queryByRole("img", { name: "Retrato de Artemis en pixel art" })).toBeNull();
@@ -184,6 +187,10 @@ describe("Artemis en español", () => {
     expect(await screen.findByLabelText("Nombre")).toHaveProperty("value", "");
     expect(screen.getByText("Sin retrato")).toBeTruthy();
     expect(screen.getByLabelText("Descripción del personaje")).toHaveProperty("value", "Sé breve.");
+    expect(document.querySelector(".artemis-mascot")?.getAttribute("data-motion-profile")).toBe("energetic");
+    fireEvent.click(screen.getByRole("button", { name: "Usar en la animación" }));
+    expect(document.querySelector(".artemis-mascot")?.getAttribute("data-motion-profile")).toBe("balanced");
+    expect(localStorage.getItem("artemis_mascot_persona:workspace")).toBe("/api/v1/persona/telegram");
     expect(screen.queryByText(/Usa «utiliza HABILIDAD»/)).toBeNull();
   });
 
@@ -452,7 +459,7 @@ it("crea un agente y conecta su propio bot de Telegram desde el asistente", asyn
       return Promise.resolve(response({ capabilities: ["assistant.status"] }));
     }
     if (path === "/api/v1/agent-directory/hoth/persona") {
-      return Promise.resolve(response({ agent_name: "hoth", display_name: "Hoth", persona: "Eres Hoth." }));
+      return Promise.resolve(response({ agent_name: "hoth", display_name: "Hoth", persona: "Eres Hoth, un agente curioso." }));
     }
     return originalFetch(input, init);
   });
@@ -477,6 +484,9 @@ it("crea un agente y conecta su propio bot de Telegram desde el asistente", asyn
   await screen.findByRole("option", { name: "Hoth · Telegram" });
   fireEvent.change(screen.getByLabelText("Agente"), { target: { value: "hoth" } });
   expect(await screen.findByRole("region", { name: "Ficha de Hoth" })).toBeTruthy();
+  expect(screen.getByText("Se detiene y saluda")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Usar en la animación" }));
+  expect(document.querySelector(".artemis-mascot")?.getAttribute("data-motion-profile")).toBe("curious");
 });
 
 it("confirma el borrado de un agente sin canal y vuelve al agente disponible", async () => {

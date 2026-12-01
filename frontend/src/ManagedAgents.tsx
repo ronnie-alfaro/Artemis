@@ -4,6 +4,7 @@ import { apiFetch } from "./api";
 import { ConversationBridgeConfiguration } from "./ConversationBridgeConfiguration";
 import { ConversationBridgeSettings } from "./ConversationBridgeSettings";
 import { PersonaEditor } from "./Persona";
+import { agentPersonaPath, type MascotPersona } from "./pixel/useMascotPersona";
 import { Icon, PageHeader, StatusTag } from "./ui";
 import "./managed-agents.css";
 
@@ -105,12 +106,13 @@ function ChannelWizard({ agent, close, onCreated }: {
   </section>;
 }
 
-export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent, onConnections }: {
+export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent, onConnections, mascot }: {
   mode?: "agents" | "persona";
   agentId?: string;
   channel?: AgentChannel;
   onSelectAgent?: (id?: string) => void;
   onConnections?: () => void;
+  mascot?: MascotPersona;
 }) {
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [revision, setRevision] = useState(0);
@@ -169,6 +171,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
         ...previous,
         agents: previous.agents.filter(agent => agent.id !== selected.id),
       });
+      mascot?.removed(agentPersonaPath(selected.id));
       choose(directory?.agents.find(agent => agent.id !== selected.id)?.id);
       setTab("skills");
       setFeedback({ message: `${selected.name} se eliminó correctamente.` });
@@ -283,7 +286,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
       {mode === "agents" && tab === "skills" && <AgentSkillsEditor key={selected.id}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}
       {mode === "persona" && <PersonaEditor key={selected.id}
-        agentId={selected.id} label={selected.name} onSaved={reload}/>}
+        agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
       {mode === "agents" && tab === "channels" && <>
         {wizard && <ChannelWizard key={selected.id} agent={selected} close={() => setWizard(false)}
           onCreated={connection => {
