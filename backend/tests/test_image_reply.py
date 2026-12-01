@@ -113,3 +113,41 @@ async def test_whatsapp_meta_skill_queues_photo_and_delivers_it():
         store.delivery_progress.assert_awaited_once_with(outbox, 1, True)
     finally:
         await bridge.client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bridge_delivers_text_and_resumes_multiple_posters():
+    from app.infrastructure.conversation_bridge import OUTBOX_IMAGE
+
+    images = [ImageReply(url=SOURCE, caption=caption) for caption in ("Alpha", "Beta")]
+    runtime = SimpleNamespace(
+        recipient_for_conversation=AsyncMock(return_value="recipient"),
+        send_image_notification=AsyncMock(),
+        send_notification=AsyncMock(),
+    )
+    rows = [
+        {
+            "conversation": "conversation", "image": OUTBOX_IMAGE.dump_json(images).decode(),
+            "reply": "Resultados de TMDB", "next_chunk": count,
+            "channel": "whatsapp", "bot": "artemis",
+        }
+        for count in range(3)
+    ]
+    store = SimpleNamespace(
+        claim_delivery=AsyncMock(side_effect=rows),
+        delivery_progress=AsyncMock(),
+    )
+    bridge = RustBridge(
+        store, "http://bridge", {}, AsyncMock(), lambda *_: [],
+        runtime_for=lambda *_: runtime,
+    )
+    try:
+        for _ in rows:
+            assert await bridge.deliver()
+        runtime.send_notification.assert_awaited_once_with("recipient", "Resultados de TMDB")
+        assert [call.args[1] for call in runtime.send_image_notification.await_args_list] == images
+        assert [call.args[1:] for call in store.delivery_progress.await_args_list] == [
+            (1, False), (2, False), (3, True),
+        ]
+    finally:
+        await bridge.client.aclose()

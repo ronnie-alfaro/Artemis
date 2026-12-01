@@ -251,6 +251,10 @@ class ConversationSkillWorker:
                     )
                 )
                 result = response.message.content
+                if getattr(response.message, "images", None):
+                    result += "\n\n" + "\n".join(
+                        f"{image.caption} · {image.url}" for image in response.message.images
+                    )
             if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY}:
                 job.decision = {}
                 job.answer = result

@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import asyncpg
 import httpx
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.application.channels import ChannelController
 from app.application.context_builder import ContextSource, redact
@@ -29,7 +29,12 @@ from app.domain.curiosity import catalog_has_query
 from app.domain.image_reply import IMAGE_REPLY_CAPABILITY, IMAGE_REPLY_SKILL, ImageReply
 from app.domain.models import Channel, ChatResponse, IncomingMessage, utcnow
 from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
-from app.infrastructure.conversation_bridge import BridgeSettings, BridgeStore, TurnPayload
+from app.infrastructure.conversation_bridge import (
+    OUTBOX_IMAGE,
+    BridgeSettings,
+    BridgeStore,
+    TurnPayload,
+)
 from app.infrastructure.memory_manager import MemoryManager
 
 logger = logging.getLogger(__name__)
@@ -40,7 +45,6 @@ _MEMORY_QUEUED = "Recuerdo en cola."
 _MEMORY_SKIPPED = "No se añadió un recuerdo automático."
 _CHART_SOURCE_SKILLS = {USGS_CAPABILITY, CURIOSITY_CAPABILITY}
 _IMAGE_CONTRACTS = {IMAGE_REPLY_CAPABILITY: ImageReply, CHART_CAPABILITY: ChartReply}
-_OUTBOX_IMAGE = TypeAdapter(ImageReply | ChartReply)
 
 INSTRUCTIONS = (
     "Eres el asistente de Artemis. Sigue la PERSONA para el tono. Devuelve solamente un objeto "
@@ -53,8 +57,8 @@ INSTRUCTIONS = (
     "está disponible, envíale la petición con el alcance y las restricciones del usuario. "
     "Si se pide un gráfico y charts.render está disponible, úsalo con los datos de la "
     "petición, el historial o las observaciones de la habilidad que consultaste. "
-    f"Cuando consultes {USGS_CAPABILITY} o {CURIOSITY_CAPABILITY} para alimentar ese gráfico, "
-    "pon exactamente charts.render en reply para que su resultado vuelva como observación. "
+    "Cuando consultes una habilidad para alimentar el gráfico, pon exactamente charts.render "
+    "en reply para que su resultado vuelva como observación si genera una respuesta propia. "
     "Para una acción futura solicitada por el usuario usa reminders.schedule si está disponible. "
     "Programa la acción con su disparador y espera el resultado del registro antes de confirmarla. "
     "Si faltan datos del disparador o el contrato, responde sin ejecutar la acción de inmediato. "
@@ -360,7 +364,11 @@ class RustBridge:
         allowed = await runtime.capabilities()
         decision = json.loads(row["decision"])
         capability, command = decision["capability"], decision["command"].strip()
-        if (capability in _IMAGE_CONTRACTS and row["channel"] == "whatsapp"
+        whatsapp = row["channel"] == "whatsapp"
+        keep_for_chart = (
+            whatsapp and decision.get("reply") == CHART_CAPABILITY and len(observations) < 3
+        )
+        if (capability in _IMAGE_CONTRACTS and whatsapp
                 and len(observations) < 4):
             try:
                 image = _IMAGE_CONTRACTS[capability].model_validate_json(command)
@@ -418,12 +426,13 @@ class RustBridge:
                 await self.store.finish(row, UNCERTAIN, row["provider"])
                 return
             result = response.message.content
-        keep_for_chart = (
-            row["channel"] == "whatsapp" and capability in _CHART_SOURCE_SKILLS
-            and decision.get("reply") == CHART_CAPABILITY and len(observations) < 3
-        )
-        if not keep_for_chart and capability in {
-            *_CHART_SOURCE_SKILLS, REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
+            if whatsapp and not keep_for_chart and getattr(response.message, "images", None):
+                await self.store.finish(
+                    row, result, row["provider"], image=response.message.images,
+                )
+                return
+        if (capability in _CHART_SOURCE_SKILLS and not keep_for_chart) or capability in {
+            REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
         }:
             await self.store.finish(row, result, row["provider"])
             return
@@ -474,15 +483,21 @@ class RustBridge:
         if runtime is None or recipient is None:
             await self.store.postpone_delivery(row)
             return True
-        if row.get("image"):
-            image = _OUTBOX_IMAGE.validate_json(row["image"])
+        image = OUTBOX_IMAGE.validate_json(row["image"]) if row.get("image") else None
+        if image is not None and not isinstance(image, list):
             await asyncio.wait_for(runtime.send_image_notification(recipient, image), timeout=42)
             await self.store.delivery_progress(row, 1, True)
             return True
+        images = image or []
         chunks = whatsapp_chunks(row["reply"], 3400)
         count = row["next_chunk"]
+        total = len(chunks) + len(images)
         if count < len(chunks):
             await asyncio.wait_for(runtime.send_notification(recipient, chunks[count]), timeout=30)
-            count += 1
-        await self.store.delivery_progress(row, count, count >= len(chunks))
+        elif count < total:
+            await asyncio.wait_for(
+                runtime.send_image_notification(recipient, images[count - len(chunks)]), timeout=42,
+            )
+        count = min(count + 1, total)
+        await self.store.delivery_progress(row, count, count >= total)
         return True

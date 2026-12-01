@@ -208,6 +208,9 @@ class Orchestrator:
         return ChatResponse(
             message=OutgoingMessage(
                 conversation_id=message.conversation_id, content=content, execution_id=execution_id,
+                images=[
+                    image for item in executions if item.result for image in item.result.images
+                ],
                 deferred=bool(len(executions) == 1 and executions[0].result
                               and executions[0].result.metadata.get("deferred") == "true"),
                 reaction_options=(executions[0].result.reaction_options

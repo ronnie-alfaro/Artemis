@@ -6,6 +6,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.image_reply import ImageReply
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -86,6 +88,7 @@ class ReactionOption(BaseModel):
 
 
 class OutgoingMessage(BaseModel):
+    images: list[ImageReply] = Field(default_factory=list)
     deferred: bool = False
     reaction_options: list[ReactionOption] = Field(default_factory=list, max_length=10)
     conversation_id: UUID
@@ -118,6 +121,7 @@ class AgentRequest(BaseModel):
 
 
 class AgentResult(BaseModel):
+    images: list[ImageReply] = Field(default_factory=list)
     reaction_options: list[ReactionOption] = Field(default_factory=list, max_length=10)
     agent_name: str
     content: str

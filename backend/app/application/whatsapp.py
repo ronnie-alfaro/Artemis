@@ -340,6 +340,8 @@ class WhatsAppAgentRuntime:
                 await self._state.save_reaction_menu(
                     self._agent_key, inbound.sender_id, sent_id, outgoing.reaction_options
                 )
+        for image in outgoing.images:
+            await self.send_image_notification(inbound.sender_id, image)
         await self._state.mark_completed(self._agent_key, inbound)
 
     async def _run(self) -> None:

@@ -6,10 +6,14 @@ from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 import asyncpg
+from pydantic import TypeAdapter
 
 from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.infrastructure.context_store import SCHEMA, ContextStore
+
+OutboxImage = ImageReply | ChartReply | list[ImageReply]
+OUTBOX_IMAGE = TypeAdapter(OutboxImage)
 
 DEFAULT_PROVIDERS = ["codex", "agy"]
 
@@ -133,7 +137,7 @@ class BridgeStore:
     async def finish(
         self, row: asyncpg.Record, reply: str, provider: str | None,
         *, context_results: list[dict[str, str]] | None = None,
-        image: ImageReply | ChartReply | None = None,
+        image: OutboxImage | None = None,
     ) -> None:
         await self.pool.execute("""
             WITH completed AS (
@@ -146,7 +150,7 @@ class BridgeStore:
             )
             INSERT INTO bridge_outbox (turn_id, image) SELECT id, $6::jsonb FROM completed
         """, row["id"], row["lease"], reply, provider, json.dumps(context_results or []),
-            image.model_dump_json() if image is not None else None)
+            OUTBOX_IMAGE.dump_json(image).decode() if image is not None else None)
 
     async def history(self, row: asyncpg.Record) -> list[dict[str, str]]:
         previous = await self.pool.fetch("""
