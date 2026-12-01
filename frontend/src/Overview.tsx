@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { apiFetch, dateTime } from "./api";
-import { Icon } from "./ui";
+import { Icon, StatusTag, type IconName } from "./ui";
 import "./overview.css";
 
-type Navigate = (view: "Overview" | "Agents" | "Skills" | "Tools" | "Channels" | "Settings", tool?: "notifications" | "webhooks" | "reminders") => void;
+type Navigate = (view: "Agents" | "Skills" | "Tools" | "Channels" | "Settings" | "Persona" | "Webhooks", tool?: "notifications" | "reminders") => void;
+type Health = "checking" | "online" | "offline";
 type Event = { id: string; title: string; message: string; source: string; whatsapp_status: string; received_at: string };
 type Reminder = { id: string; message: string; status: string; next_check_at: string | null };
 type Job = { id: string; status: string; created_at: number; prompt?: string };
@@ -16,6 +17,131 @@ const origins: Record<string, string> = { reminders: "Recordatorios", manual: "E
 const services = ["seerr", "karakeep", "usenet", "codex", "antigravity"];
 const workers = ["Codex", "Antigravity"];
 const memoryLabels: Record<string, string> = { learning: "Aprendizaje", feedback: "Reconocimiento", requested: "Recuerdo solicitado" };
+
+type DirectorySummary = {
+  agents: { id: string; name: string }[];
+  connections: { provider: "whatsapp" | "telegram"; enabled: boolean; running: boolean }[];
+};
+const providers = [
+  { id: "whatsapp", name: "WhatsApp" },
+  { id: "telegram", name: "Telegram" },
+] as const;
+const shortcuts = [
+  { view: "Persona", icon: "edit", label: "Editar persona", detail: "Identidad y personalidad de los agentes" },
+  { view: "Webhooks", icon: "webhook", label: "Abrir webhooks", detail: "Eventos entrantes y entregas" },
+  { view: "Settings", icon: "settings", label: "Abrir ajustes", detail: "Tema y preferencias de visualización" },
+] as const;
+
+async function fetchOverview<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(path, { signal });
+  if (!response.ok) throw new Error("unavailable");
+  return response.json();
+}
+
+function OverviewHeader({ account, health, navigate }: { account: boolean; health: Health; navigate: Navigate }) {
+  return <header className="home-banner">
+    <div className="home-banner-copy">
+      <div className="home-title">
+        <img src="/images/arty_final.png" alt="Artemis" width={52} height={52}/>
+        <h1>{account ? "Inicio" : "Consola de administración"}</h1>
+      </div>
+      <p>{account ? "Supervisa tus agentes, conexiones y próximos recordatorios." : "Revisa las integraciones, los avisos y la actividad de Artemis."}</p>
+    </div>
+    <div className="home-banner-actions">
+      <StatusTag tone={health === "online" ? "good" : health === "offline" ? "warn" : "neutral"}>
+        {health === "online" ? "Sistema en línea" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}
+      </StatusTag>
+      <button className="home-primary" onClick={() => navigate("Agents")}>Gestionar agentes <Icon name="arrow" size={16}/></button>
+    </div>
+  </header>;
+}
+
+type Metric = { icon: IconName; label: string; value: string; note: string; action: () => void };
+
+function OverviewMetrics({ metrics }: { metrics: Metric[] }) {
+  return <section className="home-metrics" aria-label="Resumen del sistema">
+    {metrics.map(({ icon, label, value, note, action }) => <button className="home-metric" key={label} onClick={action}>
+      <span className="home-metric-top"><span className="home-icon"><Icon name={icon}/></span><Icon name="arrow" size={16}/></span>
+      <span className="home-metric-label">{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </button>)}
+  </section>;
+}
+
+function Upcoming({ reminders, loading, navigate }: { reminders: Reminder[] | null; loading: boolean; navigate: Navigate }) {
+  const upcoming = (reminders ?? [])
+    .filter((item): item is Reminder & { next_check_at: string } => item.status === "active" && !!item.next_check_at)
+    .sort((a, b) => Date.parse(a.next_check_at) - Date.parse(b.next_check_at))
+    .slice(0, 3);
+  return <section className="home-card" aria-labelledby="home-upcoming">
+    <div className="home-card-heading"><h2 id="home-upcoming">Próximos recordatorios</h2><span className="home-icon"><Icon name="clock"/></span></div>
+    {upcoming.length ? <ul className="home-list">{upcoming.map(item => <li key={item.id}>
+      <div className="home-row-copy"><strong>{item.message}</strong><time dateTime={item.next_check_at}>{dateTime(item.next_check_at)}</time></div>
+    </li>)}</ul> : <p className="home-empty">{loading ? "Consultando recordatorios…" : reminders === null
+      ? "No se pudieron consultar los recordatorios." : "No hay recordatorios próximos."}</p>}
+    <button className="home-link" onClick={() => navigate("Tools", "reminders")}>Gestionar recordatorios <Icon name="arrow" size={16}/></button>
+  </section>;
+}
+
+export function AccountOverview({ health, navigate }: { health: Health; navigate: Navigate }) {
+  const [directory, setDirectory] = useState<DirectorySummary | null>(null);
+  const [reminders, setReminders] = useState<Reminder[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      const [directoryResult, reminderResult] = await Promise.allSettled([
+        fetchOverview<DirectorySummary>("/api/v1/agent-directory", controller.signal),
+        fetchOverview<Reminder[]>("/api/v1/tools/reminders", controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      setDirectory(directoryResult.status === "fulfilled" ? directoryResult.value : null);
+      setReminders(reminderResult.status === "fulfilled" ? reminderResult.value : null);
+      setLoading(false);
+    }
+    void load();
+    const timer = window.setInterval(() => void load(), 30000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, []);
+  const unavailable = loading ? "Consultando…" : "Sin datos disponibles";
+  const connections = directory?.connections.filter(connection => connection.enabled && connection.running).length;
+  return <div className="home-dashboard">
+    <OverviewHeader account health={health} navigate={navigate}/>
+    <OverviewMetrics metrics={[
+      { icon: "agents", label: "Agentes", value: String(directory?.agents.length ?? "—"),
+        note: directory ? "En tu directorio" : unavailable, action: () => navigate("Agents") },
+      { icon: "channels", label: "Conexiones activas", value: String(connections ?? "—"),
+        note: directory ? `De ${directory.connections.length} configuradas` : unavailable, action: () => navigate("Channels") },
+      { icon: "clock", label: "Recordatorios activos", value: String(reminders?.filter(item => item.status === "active").length ?? "—"),
+        note: reminders ? "En tu agenda" : unavailable, action: () => navigate("Tools", "reminders") },
+    ]}/>
+    <div className="home-columns">
+      <section className="home-card" aria-labelledby="home-connections">
+        <div className="home-card-heading"><h2 id="home-connections">Conexiones</h2><span className="home-icon"><Icon name="channels"/></span></div>
+        <ul className="home-list">{providers.map(provider => {
+          const configured = directory?.connections.filter(connection => connection.provider === provider.id) ?? [];
+          const active = configured.filter(connection => connection.enabled && connection.running).length;
+          return <li key={provider.id}>
+            <img src={`/channels/${provider.id}.svg`} alt="" width={32} height={32}/>
+            <div className="home-row-copy"><strong>{provider.name}</strong>{configured.length > 0 && <small>{active} de {configured.length} en marcha</small>}</div>
+            <StatusTag tone={active ? "good" : "neutral"}>{!directory ? unavailable : active ? "En línea" : configured.length ? "Sin actividad" : "Sin configurar"}</StatusTag>
+          </li>;
+        })}</ul>
+        <button className="home-link" onClick={() => navigate("Channels")}>Gestionar conexiones <Icon name="arrow" size={16}/></button>
+      </section>
+      <Upcoming reminders={reminders} loading={loading} navigate={navigate}/>
+    </div>
+    <section aria-labelledby="home-shortcuts">
+      <h2 id="home-shortcuts" className="home-section-title">Accesos rápidos</h2>
+      <div className="home-shortcuts">{shortcuts.map(item => <button className="home-shortcut" key={item.view} onClick={() => navigate(item.view)}>
+        <span className="home-icon"><Icon name={item.icon}/></span>
+        <span className="home-row-copy"><strong>{item.label}</strong><small>{item.detail}</small></span>
+        <Icon name="arrow" size={16}/>
+      </button>)}</div>
+    </section>
+  </div>;
+}
 
 function recentActivity(events: Event[] | null, memories: MemoryNote[] | null, jobs: (Job[] | null)[]) {
   if (!events && !memories && jobs.every(items => !items)) return null;
@@ -54,7 +180,7 @@ function recentActivity(events: Event[] | null, memories: MemoryNote[] | null, j
     .sort((a, b) => b.at - a.at);
 }
 
-export function Overview({ navigate }: { navigate: Navigate }) {
+export function Overview({ health, navigate }: { health: Health; navigate: Navigate }) {
   const [snapshot, setSnapshot] = useState<Snapshot>(initial);
   const [refreshing, setRefreshing] = useState(true);
   useEffect(() => {
@@ -84,31 +210,33 @@ export function Overview({ navigate }: { navigate: Navigate }) {
   const configured = Object.values(snapshot.services).filter(value => value === true).length;
   const serviceCount = Object.keys(snapshot.services).length;
   const verified = Object.values(snapshot.services).filter(value => value !== null).length;
-  const activeReminders = snapshot.reminders?.filter(item => item.status === "active") ?? [];
-  const upcoming = activeReminders.filter(item => item.next_check_at).sort((a, b) => Date.parse(a.next_check_at!) - Date.parse(b.next_check_at!)).slice(0, 3);
+  const activeReminders = snapshot.reminders?.filter(item => item.status === "active").length;
   const pending = snapshot.events?.filter(event => ["pending", "sending", "retry"].includes(event.whatsapp_status)).length;
-  const metrics = [
-    { icon: "skills" as const, label: "Habilidades configuradas", value: verified ? `${configured} / ${serviceCount}` : "—", note: verified < serviceCount ? "Verificación parcial" : "Tus servicios personales", view: "Skills" as const, tone: "violet" },
-    { icon: "clock" as const, label: "Recordatorios activos", value: snapshot.reminders ? String(activeReminders.length) : "—", note: "El tiempo también trabaja para ti", view: "Tools" as const, tool: "reminders" as const, tone: "mint" },
-    { icon: "bell" as const, label: "Avisos pendientes", value: pending === undefined ? "—" : String(pending), note: "En las últimas 50 notificaciones", view: "Tools" as const, tool: "notifications" as const, tone: "amber" },
-  ];
-  return <div className="overview">
-    <header className="panel console-heading" aria-labelledby="console-title">
-      <img src="/images/arty_final.png" alt="Artemis" width={64} height={64}/>
-      <h1 id="console-title">Consola de administración</h1>
-    </header>
-    <section className="metric-grid" aria-label="Resumen del sistema">{metrics.map(metric => <button key={metric.label} className={`metric-card ${metric.tone}`} onClick={() => navigate(metric.view, metric.tool)}><div className="metric-top"><span className="metric-icon"><Icon name={metric.icon}/></span><Icon name="arrow" size={16}/></div><strong>{metric.value}</strong><span className="metric-label">{metric.label}</span><small>{metric.note}</small></button>)}</section>
-    <div className="dashboard-columns">
-      <section className="panel activity-panel"><div className="section-heading"><div><p className="eyebrow">LO QUE ESTÁ PASANDO</p><h3>Actividad de Artemis</h3></div><button className="text-button" onClick={() => navigate("Tools", "notifications")}>Ver avisos<Icon name="arrow" size={15}/></button></div>
-        {snapshot.activity === null ? <div className="empty-inline"><Icon name="bell"/><p>{refreshing ? "Consultando actividad…" : "No se pudo consultar la actividad."}</p></div>
-          : snapshot.activity.length === 0 ? <div className="empty-inline"><Icon name="bell"/><p>Aquí aparecerán los aprendizajes, las tareas y los avisos de Artemis.</p></div>
-          : <div className="activity-stream">{snapshot.activity.map(item => <article key={item.id}>
-            <span className={`activity-dot ${item.status === "retry" ? "warn" : ""}`}/>
-            <div className="activity-copy"><strong>{item.title}</strong><p>{item.source}<span>·</span>{dateTime(new Date(item.at).toISOString())}</p></div>
-            <span className={`event-pill ${item.status}`}>{item.label}</span>
-          </article>)}</div>}
+  return <div className="home-dashboard">
+    <OverviewHeader account={false} health={health} navigate={navigate}/>
+    <OverviewMetrics metrics={[
+      { icon: "skills", label: "Habilidades configuradas", value: verified ? `${configured} / ${serviceCount}` : "—",
+        note: verified < serviceCount ? "Verificación parcial" : "Integraciones disponibles", action: () => navigate("Skills") },
+      { icon: "clock", label: "Recordatorios activos", value: String(activeReminders ?? "—"),
+        note: "En la agenda", action: () => navigate("Tools", "reminders") },
+      { icon: "bell", label: "Avisos pendientes", value: String(pending ?? "—"),
+        note: "Entre las últimas 50 notificaciones", action: () => navigate("Tools", "notifications") },
+    ]}/>
+    <div className="home-columns">
+      <section className="home-card" aria-labelledby="home-activity">
+        <div className="home-card-heading"><h2 id="home-activity">Actividad de Artemis</h2><span className="home-icon"><Icon name="bolt"/></span></div>
+        {snapshot.activity?.length ? <ul className="home-list">{snapshot.activity.map(item => <li key={item.id}>
+          <div className="home-row-copy">
+            <strong>{item.title}</strong>
+            <small>{item.source} · <time dateTime={new Date(item.at).toISOString()}>{dateTime(new Date(item.at).toISOString())}</time></small>
+          </div>
+          <StatusTag tone={item.status === "retry" ? "warn" : item.status === "sent" ? "good" : "neutral"}>{item.label}</StatusTag>
+        </li>)}</ul> : <p className="home-empty">{snapshot.activity
+          ? "No se ha registrado actividad reciente."
+          : refreshing ? "Consultando actividad…" : "No se pudo consultar la actividad."}</p>}
+        <button className="home-link" onClick={() => navigate("Tools", "notifications")}>Ver avisos <Icon name="arrow" size={16}/></button>
       </section>
-      <section className="panel next-panel"><div className="section-heading"><div><p className="eyebrow">EN EL RADAR</p><h3>Próximos disparadores</h3></div><span className="section-icon"><Icon name="clock"/></span></div>{upcoming.length ? upcoming.map(item => <article className="upcoming-item" key={item.id}><div className="upcoming-time"><Icon name="clock" size={15}/>{dateTime(item.next_check_at!)}</div><p>{item.message}</p></article>) : <div className="empty-inline"><Icon name="clock"/><p>{snapshot.reminders === null ? "No se pudieron consultar los recordatorios." : "Sin pendientes en el horizonte."}</p></div>}<button className="dashed-action" onClick={() => navigate("Tools", "reminders")}>＋ Programar algo importante</button></section>
+      <Upcoming reminders={snapshot.reminders} loading={refreshing} navigate={navigate}/>
     </div>
   </div>;
 }

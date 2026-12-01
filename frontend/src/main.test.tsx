@@ -65,13 +65,14 @@ describe("Artemis en español", () => {
     expect(await screen.findByRole("heading", { name: "Consola de administración", level: 1 })).toBeDefined();
   });
 
-  it("shows only the existing Artemis logo followed by the console title", async () => {
+  it("shows the existing Artemis logo and console title in the dashboard header", async () => {
     const { container } = render(<App/>);
     const title = await screen.findByRole("heading", { name: "Consola de administración", level: 1 });
     const heading = title.parentElement!;
     const logo = within(heading).getByRole("img", { name: "Artemis" });
     expect(logo.getAttribute("src")).toBe("/images/arty_final.png");
     expect([...heading.children]).toEqual([logo, title]);
+    expect(screen.getByRole("button", { name: "Gestionar agentes" })).toBeTruthy();
     expect(container.querySelectorAll(".artemis-mascot canvas")).toHaveLength(2);
   });
 
@@ -239,6 +240,33 @@ describe("Artemis en español", () => {
     await screen.findByRole("navigation");
     expect(sessionStorage.getItem("artemis_admin_token")).toBe("correct-token");
   });
+});
+
+it("resume las conexiones y los recordatorios de una cuenta en Inicio", async () => {
+  const originalFetch = fetchMock.getMockImplementation() as typeof fetch;
+  fetchMock.mockImplementation((input, init) => {
+    const path = String(input);
+    if (path === "/api/v1/auth/status") return Promise.resolve(response({
+      authentication_required: true, account_login: true, user: { username: "ronnie", role: "admin" },
+    }));
+    if (path === "/api/v1/agent-directory") return Promise.resolve(response({
+      agents: [{ id: "artemis", name: "Artemis" }],
+      connections: [{ provider: "telegram", enabled: true, running: true }],
+    }));
+    if (path === "/api/v1/tools/reminders") return Promise.resolve(response([
+      { id: "reminder", message: "Revisar el calendario", status: "active", next_check_at: "2026-12-01T12:00:00Z" },
+    ]));
+    return originalFetch(input, init);
+  });
+
+  render(<App/>);
+  expect(await screen.findByRole("heading", { name: "Inicio", level: 1 })).toBeTruthy();
+  const connections = screen.getByRole("region", { name: "Conexiones" });
+  expect(await within(connections).findByText("1 de 1 en marcha")).toBeTruthy();
+  expect(within(connections).getByText("Sin configurar")).toBeTruthy();
+  expect(await screen.findByText("Revisar el calendario")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Gestionar conexiones" }));
+  expect(window.location.hash).toBe("#/canales");
 });
 
 it("identifica al administrador con una sesión de cuenta y permite cerrarla", async () => {

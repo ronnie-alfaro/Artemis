@@ -8,7 +8,7 @@ import { Skills } from "./Skills";
 import { ContextBuilder } from "./ContextBuilder";
 import { Brain } from "./Brain";
 import { Tools } from "./Tools";
-import { Overview } from "./Overview";
+import { AccountOverview, Overview } from "./Overview";
 import { Olympus } from "./Olympus";
 import { OlympusTaskViewer } from "./OlympusTaskViewer";
 import { ManagedAgents } from "./ManagedAgents";
@@ -249,10 +249,7 @@ export function App() {
   const pages: Record<View, ReactNode> = {
     Olympus: <Olympus/>,
     OlympusTasks: <OlympusTaskViewer/>,
-    Overview: accountLogin ? <><PageHeader eyebrow="MI ESPACIO" title="Inicio"/>
-      <div className="settings-grid">{userNavigation.filter(item => item.id !== "Overview").map(item =>
-        <button className="panel" key={item.id} onClick={() => navigate(item.id)}><Icon name={item.icon}/>{item.label}</button>,
-      )}</div></> : <Overview navigate={navigate}/>,
+    Overview: accountLogin ? <AccountOverview health={health} navigate={navigate}/> : <Overview health={health} navigate={navigate}/>,
     Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel}
       onSelectAgent={id => navigate("Agents", id)} onConnections={() => navigate("Channels")}/>
       : <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>,
@@ -272,7 +269,7 @@ export function App() {
       <div className="sidebar-admin-title"><Icon name="settings" size={13}/><span>Olympus</span></div>
       {adminMenu.map(navButton)}
     </div>}
-  </nav><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className="app-main"><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>{inOlympus ? "Olympus" : "Mi espacio"}</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions">{identity && <><span>{identity.username} · {isAdmin ? "Administrador" : "Usuario"}</span><button onClick={() => void logout()}>Cerrar sesión</button>{logoutError && <span role="alert">No se pudo cerrar la sesión.</span>}</>}<button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={view}>{pages[view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate} menu={menu} legacy={!accountLogin}/>}</main>;
+  </nav><div className="sidebar-footer"><span className={`connection-dot ${health}`}/><div><strong>{health === "online" ? "Servidor conectado" : health === "offline" ? "Servidor sin respuesta" : "Comprobando servidor"}</strong><small>Tu servidor, tus reglas.</small></div></div></aside><section className={`app-main${view === "Overview" ? " app-main-home" : ""}`}><div className="topbar"><div className="topbar-breadcrumb"><button aria-label={collapsed ? "Expandir menú" : "Contraer menú"} className="icon-button collapse-button" onClick={() => setCollapsed(value => !value)}><Icon name="menu" size={19}/></button><span>{inOlympus ? "Olympus" : "Mi espacio"}</span><b>/</b><strong>{selected.label}</strong></div><div className="topbar-actions">{identity && <><span>{identity.username} · {isAdmin ? "Administrador" : "Usuario"}</span><button onClick={() => void logout()}>Cerrar sesión</button>{logoutError && <span role="alert">No se pudo cerrar la sesión.</span>}</>}<button className="search-trigger" aria-label="Buscar en la consola" onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/><span>Buscar algo…</span><kbd>Ctrl K</kbd></button><Clock/><button className="icon-button" aria-label={preferences.theme === "dark" ? "Activar tema claro" : "Activar tema oscuro"} onClick={() => setPreferences(value => ({ ...value, theme: value.theme === "dark" ? "light" : "dark" }))}><Icon name={preferences.theme === "dark" ? "sun" : "moon"} size={19}/></button></div></div><div className="workspace" id="contenido" tabIndex={-1}><div className="view-stage" key={view}>{pages[view]}</div><footer className="workspace-footer"><span>ARTEMIS <b>✦</b> TODO EN UN SOLO LUGAR</span><StatusTag tone={health === "online" ? "good" : "neutral"}>{health === "online" ? "Servidor en línea" : health === "offline" ? "Revisar conexión" : "Comprobando"}</StatusTag></footer></div></section>{searchOpen && <CommandPalette close={() => setSearchOpen(false)} navigate={navigate} menu={menu} legacy={!accountLogin}/>}</main>;
 }
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<App/>);
