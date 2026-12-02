@@ -12,9 +12,8 @@
 
 .task-layout {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
 }
 
 .task-tree, .task-inspector { padding: 18px; }
@@ -75,7 +74,3 @@
 }
 .task-inspector .task-error { color: var(--warn); }
 .task-attempts li { font-size: 13px; border-bottom: 1px solid var(--line); padding: 8px 0; }
-
-@media (max-width: 960px) {
-  .task-layout { grid-template-columns: 1fr; gap: 0; }
-}

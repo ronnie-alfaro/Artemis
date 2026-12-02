@@ -208,6 +208,12 @@ export function OlympusTaskViewer() {
       { icon: "bell", label: "Tareas con error", value: String(snapshot.groups.reduce((total, group) => total + (group.totals.error ?? 0), 0)) },
     ]}/>}
     {snapshot && hasTasks && <div className="task-layout">
+      <section className="panel task-inspector" aria-label="Detalle de tarea">
+        {!selected && <p className="hint">Abre una rama y selecciona una tarea para revisar su detalle.</p>}
+        {selected && !detail && !detailError && <p role="status">Cargando detalle…</p>}
+        {detailError && <p role="alert">No se pudo cargar el detalle. Usa «Actualizar» para reintentar.</p>}
+        {detail && <TaskInspector key={`${detail.source}/${detail.id}`} task={detail} />}
+      </section>
       <section className="panel task-tree" aria-label="Agentes y colas">
         {snapshot.groups.map(group => <details key={group.source} open={group.tasks.length > 0}>
           <summary><strong>{sources[group.source]}</strong>
@@ -236,12 +242,6 @@ export function OlympusTaskViewer() {
             })}
           </div>
         </details>)}
-      </section>
-      <section className="panel task-inspector" aria-label="Detalle de tarea">
-        {!selected && <p className="hint">Abre una rama y selecciona una tarea para revisar su detalle.</p>}
-        {selected && !detail && !detailError && <p role="status">Cargando detalle…</p>}
-        {detailError && <p role="alert">No se pudo cargar el detalle. Usa «Actualizar» para reintentar.</p>}
-        {detail && <TaskInspector key={`${detail.source}/${detail.id}`} task={detail} />}
       </section>
     </div>}
   </>;
