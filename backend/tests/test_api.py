@@ -1,7 +1,11 @@
+from io import BytesIO
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.api.main import create_app
-from app.domain.whatsapp import WhatsAppChannelStatus
+from app.domain.whatsapp import PersonaProfile, WhatsAppChannelStatus
 
 
 def test_chat_returns_status_response_and_request_id() -> None:
@@ -85,19 +89,36 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
     class Runtime:
         def __init__(self):
             self.personality = "Cercano y breve"
+            self.display_name = None
+            self.confirm_memory_changes = True
+            self.picture = None
             self.welcome = "Hola"
 
         def status(self):
             return WhatsAppChannelStatus(configured=True, agent_name="primary", running=True)
 
-        async def persona(self):
-            return self.personality
+        async def persona_profile(self):
+            return PersonaProfile(
+                self.personality, display_name=self.display_name,
+                confirm_memory_changes=self.confirm_memory_changes,
+            )
+
+        async def portrait(self):
+            return self.picture
+
+        async def set_portrait(self, value):
+            self.picture = value
+            return True
 
         async def greeting(self):
             return self.welcome
 
-        async def set_persona(self, value):
+        async def set_persona(self, value, display_name, confirm_memory_changes):
             self.personality = value
+            if display_name is not None:
+                self.display_name = display_name
+            if confirm_memory_changes is not None:
+                self.confirm_memory_changes = confirm_memory_changes
 
         async def set_greeting(self, value):
             self.welcome = value
@@ -107,12 +128,19 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         whatsapp, telegram = Runtime(), Runtime()
         app.state.whatsapp, app.state.telegram = whatsapp, telegram
         response = client.put(
-            "/api/v1/agents/telegram/primary/profile",
-            json={"persona": "Hablas como pirata"},
+            "/api/v1/persona/telegram/primary",
+            json={"persona": "Hablas como pirata", "display_name": "  Capitana  "},
         )
         assert response.status_code == 200
         assert response.json()["persona"] == "Hablas como pirata"
         assert whatsapp.personality == "Cercano y breve"
+        assert client.get("/api/v1/persona/telegram").json() == {
+            "agent_name": "primary", "persona": "Hablas como pirata", "display_name": "Capitana",
+            "confirm_memory_changes": True,
+        }
+        assert client.put(
+            "/api/v1/persona/telegram/other", json={"persona": "Cambio"},
+        ).status_code == 404
         client.put("/api/v1/agents/telegram/primary/profile", json={"greeting": "Bienvenido"})
         assert telegram.personality == "Hablas como pirata"
         invalid = client.put(
@@ -120,6 +148,50 @@ def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
         )
         assert invalid.status_code == 422
         assert telegram.welcome == "Bienvenido"
+        portrait_path = "/api/v1/persona/telegram/primary/portrait"
+        assert client.get(portrait_path).status_code == 404
+        assert client.put(portrait_path, content=b"<svg/>").status_code == 422
+        assert client.put(portrait_path, content=b"x" * (5 * 1024 * 1024 + 1)).status_code == 413
+        image = BytesIO()
+        Image.new("RGBA", (900, 300), (0, 0, 0, 0)).save(image, format="PNG")
+        uploaded = client.put(portrait_path, content=image.getvalue())
+        assert uploaded.status_code == 200
+        assert uploaded.headers["content-type"] == "image/webp"
+        assert client.get(portrait_path).content == uploaded.content
+        assert client.get("/api/v1/persona/whatsapp/primary/portrait").status_code == 404
+        with Image.open(BytesIO(uploaded.content)) as saved:
+            assert saved.size == (768, 256)
+            assert saved.getpixel((0, 0))[3] == 0
+        app.state.persona_owner = uuid4()
+        assert client.get(portrait_path).status_code == 403
+        assert client.put(portrait_path, content=image.getvalue()).status_code == 403
+        assert client.get("/api/v1/persona/telegram").status_code == 403
+        assert client.put(
+            "/api/v1/persona/telegram/primary", json={"persona": "Cambio"},
+        ).status_code == 403
+        assert telegram.personality == "Hablas como pirata"
+
+        class Auth:
+            async def identity(self, token):
+                return {"id": token, "username": "admin", "role": "admin"}
+
+        app.state.operator_auth = Auth()
+        app.state.operator_origin = "https://artemis.example"
+        client.cookies.set("__Host-artemis_session", str(uuid4()))
+        assert client.get("/api/v1/persona/telegram").status_code == 403
+        client.cookies.set("__Host-artemis_session", str(app.state.persona_owner))
+        assert client.get("/api/v1/persona/telegram").status_code == 200
+        updated = client.put(
+            "/api/v1/persona/telegram/primary",
+            json={"persona": "Cambio autorizado", "confirm_memory_changes": False},
+            headers={"Origin": app.state.operator_origin},
+        )
+        assert updated.status_code == 200
+        assert telegram.personality == "Cambio autorizado"
+        assert updated.json()["display_name"] == "Capitana"
+        assert whatsapp.display_name is None
+        assert updated.json()["confirm_memory_changes"] is False
+        assert whatsapp.confirm_memory_changes is True
 
 
 def test_required_auth_fails_closed_without_an_authentication_method(monkeypatch) -> None:

@@ -70,8 +70,8 @@ export function UsenetConfiguration({ apiFetch }: Props) {
   return <section className="skill-config">
     <div><strong>Conexiones de Usenet</strong><span>{configuration?.configured ? "Credenciales guardadas" : "Configura las dos conexiones"}</span></div>
     <h4>Buscador · NZBPlanet</h4>
-    <label>URL del proveedor<input aria-label="URL de NZBPlanet" value={providerUrl} placeholder="URL de la API del proveedor" onChange={event => changed(() => setProviderUrl(event.target.value))}/></label>
-    <label>Clave de API<input aria-label="Clave de API de NZBPlanet" type="password" autoComplete="new-password" value={apiKey} placeholder={configuration?.configured ? "Guardada; deja vacío para conservarla" : "Introduce tu clave de API"} onChange={event => changed(() => setApiKey(event.target.value))}/></label>
+    <label>URL del proveedor<input aria-label="URL de NZBPlanet" value={providerUrl} placeholder="Dirección de NZBPlanet" onChange={event => changed(() => setProviderUrl(event.target.value))}/></label>
+    <label>Clave de acceso<input aria-label="Clave de acceso de NZBPlanet" type="password" autoComplete="new-password" value={apiKey} placeholder={configuration?.configured ? "Guardada; deja vacío para conservarla" : "Introduce tu clave de acceso"} onChange={event => changed(() => setApiKey(event.target.value))}/></label>
     {configuration?.provider_test && <p>Buscador: {configuration.provider_test}</p>}
     <h4>Gestor de descargas · NZBGet</h4>
     <label>URL de conexión<input aria-label="URL de NZBGet" value={downloadUrl} onChange={event => changed(() => setDownloadUrl(event.target.value))}/></label>

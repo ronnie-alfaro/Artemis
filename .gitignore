@@ -16,3 +16,5 @@ coverage/
 
 # AWS SDK credentials must stay outside version control
 .aws/
+
+/cs.json

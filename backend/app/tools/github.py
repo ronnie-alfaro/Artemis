@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 
 import httpx
 
 from app.domain.models import RiskLevel, Tool, ToolInvocation, ToolResult
+from app.infrastructure.service_secrets import service_secret
 
 
 class GitHubError(Exception):
@@ -22,7 +22,7 @@ class GitHubTool:
 
     def __init__(self, token: str | None = None,
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._token = token if token is not None else os.getenv("GITHUB_TOKEN", "")
+        self._token = token
         self._transport = transport
 
     async def invoke(self, invocation: ToolInvocation) -> ToolResult:
@@ -39,8 +39,9 @@ class GitHubTool:
             or repo.split("/")[1] in {".", ".."}
         ):
             raise ValueError("Indica el repositorio como propietario/repositorio.")
-        if not self._token:
-            raise GitHubError("GitHub necesita GITHUB_TOKEN en el entorno del servicio.")
+        token = self._token if self._token is not None else service_secret("GITHUB_TOKEN")
+        if not token:
+            raise GitHubError("Configura la credencial de GitHub en Artemis.")
         path = "/user/repos" if action == "repos" else f"/repos/{repo}/{action}"
         params = {"per_page": "10", "page": str(page)}
         if action == "repos":
@@ -48,7 +49,7 @@ class GitHubTool:
         try:
             async with httpx.AsyncClient(
                 base_url="https://api.github.com", timeout=15, transport=self._transport,
-                headers={"Authorization": f"Bearer {self._token}",
+                headers={"Authorization": f"Bearer {token}",
                          "Accept": "application/vnd.github+json",
                          "X-GitHub-Api-Version": "2022-11-28"},
             ) as client:

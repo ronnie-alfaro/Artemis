@@ -14,6 +14,8 @@ from app.domain.minions import MinionJob
 
 
 def worker_payload(job: MinionJob) -> dict[str, Any]:
+    if job.call is None or job.context is None:
+        raise ValueError("Remote workers require a native tool invocation")
     # Remote approvals are deliberately not forwarded: worker trust and approval stores differ.
     return {
         "job_id": str(job.id),

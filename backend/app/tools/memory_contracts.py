@@ -8,7 +8,7 @@ from app.application.native_tools import Arguments, NativeTools
 
 
 class MemoryText(Arguments):
-    collection: Literal["agent_persona", "agent_memory", "agent_relations"] = "agent_memory"
+    collection: Literal["agent_memory", "agent_relations"] = "agent_memory"
     text: str = Field(min_length=1, max_length=16000)
 
 
@@ -21,7 +21,7 @@ class MemoryUpdate(MemoryText):
 
 
 class MemoryForget(Arguments):
-    collection: Literal["agent_persona", "agent_memory", "agent_relations"] = "agent_memory"
+    collection: Literal["agent_memory", "agent_relations"] = "agent_memory"
     id: str = Field(min_length=1, max_length=200)
 
 

@@ -18,7 +18,7 @@ STATE = Path(
     os.environ.get("ARTEMIS_ANTIGRAVITY_STATE", "/var/lib/artemis-antigravity")
 )
 SOURCE = Path(os.environ.get("ARTEMIS_SOURCE", "/docker/artemis_platform"))
-CLI = os.environ.get("ARTEMIS_ANTIGRAVITY_CLI", "/root/.local/bin/agy")
+CLI = os.environ.get("ARTEMIS_ANTIGRAVITY_CLI") or "agy"
 TIMEOUT = int(os.environ.get("ARTEMIS_ANTIGRAVITY_TIMEOUT", "900"))
 worker.STATE = STATE
 worker.QUEUE = STATE / "queue"
@@ -138,6 +138,14 @@ async def execute(path: Path, job: dict) -> None:
             answer="Antigravity se interrumpió. Revisa los cambios antes de repetir la tarea.",
         )
         raise
+    except FileNotFoundError:
+        job.update(
+            status="failed",
+            answer=(
+                "Antigravity no pudo iniciar. Revisa que agy esté instalado "
+                "y que el servicio pueda encontrarlo."
+            ),
+        )
     except (OSError, RuntimeError, ValueError):
         job.update(
             status="failed",

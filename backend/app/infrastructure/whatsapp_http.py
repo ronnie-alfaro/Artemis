@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+from io import BytesIO
 from typing import Any
 
 import httpx
+from PIL import Image
 
+from app.domain.chart_reply import ChartReply
+from app.domain.image_reply import ImageReply
 from app.domain.models import OutgoingMessage
 from app.domain.whatsapp import (
     WhatsAppAttachment,
@@ -12,6 +17,10 @@ from app.domain.whatsapp import (
     WhatsAppSettings,
     WhatsAppUpdateBatch,
 )
+from app.infrastructure.chart_renderer import render_chart
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png"}
 
 
 class WhatsAppTransportError(RuntimeError):
@@ -95,6 +104,65 @@ class HttpWhatsAppClient:
             raise WhatsAppTransportError(
                 "WhatsApp devolvió una respuesta de envío no válida"
             ) from error
+
+    async def send_image(self, recipient_id: str, image: ImageReply | ChartReply) -> None:
+        if isinstance(image, ChartReply):
+            try:
+                data = await asyncio.to_thread(render_chart, image)
+            except (ValueError, RuntimeError, OSError):
+                raise WhatsAppTransportError("No se pudo generar el gráfico") from None
+            mime, extension = "image/png", "png"
+        else:
+            data, mime, extension = await self._fetch_reply_image(image)
+        uploaded = await self._request(
+            "POST", "/media",
+            data={"messaging_product": "whatsapp", "type": mime},
+            files={"file": (f"image.{extension}", data, mime)},
+        )
+        try:
+            media_id = uploaded.json()["id"]
+            if not isinstance(media_id, str) or not media_id:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise WhatsAppTransportError(
+                "WhatsApp no devolvió el identificador de imagen"
+            ) from None
+        payload = {"id": media_id}
+        if image.caption:
+            payload["caption"] = image.caption
+        await self._request("POST", "/messages", json={
+            "messaging_product": "whatsapp",
+            "to": recipient_id,
+            "type": "image",
+            "image": payload,
+        })
+
+    async def _fetch_reply_image(self, image: ImageReply) -> tuple[bytes, str, str]:
+        # The public download uses its own client, so WhatsApp credentials never leave Meta.
+        data = bytearray()
+        try:
+            async with (
+                httpx.AsyncClient(
+                    trust_env=False, timeout=8.0,
+                    headers={
+                        "User-Agent": "ArtemisWhatsApp/1.0 (https://github.com/ronnie-alfaro/Artemis)",
+                    },
+                ) as public,
+                public.stream("GET", image.url, follow_redirects=False) as response,
+            ):
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if len(data) + len(chunk) > MAX_IMAGE_BYTES:
+                        raise ValueError("La imagen supera los 5 MB")
+                    data.extend(chunk)
+            with Image.open(BytesIO(data), formats=list(IMAGE_TYPES)) as decoded:
+                if decoded.format is None or decoded.width * decoded.height > 20_000_000:
+                    raise ValueError("Dimensiones de imagen no admitidas")
+                mime, extension = IMAGE_TYPES[decoded.format], decoded.format.lower()
+                decoded.verify()
+        except (httpx.HTTPError, OSError, ValueError, Image.DecompressionBombError):
+            raise WhatsAppTransportError("No se pudo preparar la imagen pública") from None
+        return bytes(data), mime, extension
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         try:

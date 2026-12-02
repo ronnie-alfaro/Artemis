@@ -6,6 +6,7 @@ type Routing = { providers: string[]; last_provider: string | null };
 type Props = {
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
   channel: "whatsapp" | "telegram";
+  bot?: string;
 };
 
 const base = "/api/v1/conversation-bridge";
@@ -16,7 +17,8 @@ const statusLabels = {
   missing: "No disponible",
 };
 
-export function ConversationBridgeConfiguration({ apiFetch, channel }: Props) {
+export function ConversationBridgeConfiguration({ apiFetch, channel, bot }: Props) {
+  const routingPath = `/routing/${channel}${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [order, setOrder] = useState<string[]>([]);
   const [last, setLast] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export function ConversationBridgeConfiguration({ apiFetch, channel }: Props) {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([reloadCatalog(), apiFetch(`${base}/routing/${channel}`)])
+    void Promise.all([reloadCatalog(), apiFetch(`${base}${routingPath}`)])
       .then(async ([, response]) => {
         if (!response.ok) throw new Error();
         const routing = await response.json() as Routing;
@@ -46,7 +48,7 @@ export function ConversationBridgeConfiguration({ apiFetch, channel }: Props) {
       })
       .catch(() => { if (active) setNotice("No se pudo consultar el bridge conversacional."); });
     return () => { active = false; };
-  }, [apiFetch, channel, reloadCatalog]);
+  }, [apiFetch, routingPath, reloadCatalog]);
 
   async function update(path: string, method: "POST" | "PUT", body: object) {
     setBusy(true);
@@ -93,8 +95,8 @@ export function ConversationBridgeConfiguration({ apiFetch, channel }: Props) {
     <h2>LLM de {channel === "telegram" ? "Telegram" : "WhatsApp"}</h2>
     {catalog && loaded && <>
       <div>
-        <label htmlFor={`bridge-primary-${channel}`}>LLM principal</label>{" "}
-        <select id={`bridge-primary-${channel}`} value={order[0] ?? ""} disabled={busy}
+        <label htmlFor={`bridge-primary-${channel}-${bot ?? "default"}`}>LLM principal</label>{" "}
+        <select id={`bridge-primary-${channel}-${bot ?? "default"}`} value={order[0] ?? ""} disabled={busy}
           onChange={event => {
             const id = event.target.value;
             setOrder(id ? [id, ...order.filter(item => item !== id)].slice(0, 8) : []);
@@ -105,7 +107,7 @@ export function ConversationBridgeConfiguration({ apiFetch, channel }: Props) {
           </option>)}
         </select>{" "}
         <button className="primary" disabled={busy}
-          onClick={() => void update(`/routing/${channel}`, "PUT", { providers: order })}>
+          onClick={() => void update(routingPath, "PUT", { providers: order })}>
           Guardar selección
         </button>
       </div>

@@ -49,6 +49,10 @@ it("opens the memory map and scopes semantic search to the visible dates", async
   expect(await screen.findByText("No se encontraron coincidencias.")).toBeDefined();
   expect(screen.getByRole("heading", { name: "Recuerdo seleccionado" })).toBeDefined();
   expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ memory_id: "m1", ids: ["m1"] });
+  const relations = screen.getByRole("button", { name: "Relaciones" });
+  fireEvent.click(relations);
+  expect(relations.getAttribute("aria-pressed")).toBe("true");
+  await waitFor(() => expect(fetch.mock.calls.some(([path]) => path.includes("/agent_relations/map"))).toBe(true));
 });
 it("reports unavailable memory and allows retry", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false }).mockResolvedValue({ ok: true, json: async () => ({ total: 0, items: [] }) }));

@@ -11,6 +11,8 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from app.application.image_ingestion import ImageIngestion, ImageUnavailable
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.domain.chart_reply import ChartReply
+from app.domain.image_reply import ImageReply
 from app.domain.models import (
     Channel,
     ChatResponse,
@@ -19,12 +21,14 @@ from app.domain.models import (
     OutgoingMessage,
 )
 from app.domain.whatsapp import (
+    PersonaProfile,
     WhatsAppChannelStatus,
     WhatsAppInbound,
     WhatsAppMessageType,
     WhatsAppSettings,
 )
 from app.domain.whatsapp_ports import WhatsAppClient, WhatsAppStateStore
+from app.infrastructure.whatsapp_http import WhatsAppTransportError
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +48,7 @@ class WhatsAppAgentRuntime:
         channel_name: str = "whatsapp",
         images: ImageIngestion | None = None,
         allowed_recipient_ids: frozenset[str] | None = None,
+        profile_key: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._settings, self._client, self._state, self._handle = settings, client, state, handle
         self.images = images
@@ -51,6 +56,7 @@ class WhatsAppAgentRuntime:
         self._channel_name = channel_name
         self._agent_key = (settings.agent_name if channel_name == "whatsapp"
                            else f"{channel_name}:{settings.agent_name}")
+        self._resolve_profile_key = profile_key
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self._recipient_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -87,26 +93,43 @@ class WhatsAppAgentRuntime:
             last_error=self._last_error,
         )
 
+    async def _profile_key(self) -> str:
+        return await self._resolve_profile_key() if self._resolve_profile_key else self._agent_key
+
     async def capabilities(self) -> list[str]:
-        return await self._state.capabilities_for(self._agent_key)
+        return await self._state.capabilities_for(await self._profile_key())
 
     async def set_capabilities(self, capabilities: list[str]) -> None:
-        await self._state.set_capabilities(self._agent_key, capabilities)
+        await self._state.set_capabilities(await self._profile_key(), capabilities)
 
-    async def persona(self) -> str:
-        return await self._state.persona_for(self._agent_key)
+    async def persona_profile(self) -> PersonaProfile:
+        return await self._state.persona_for(await self._profile_key())
 
-    async def set_persona(self, persona: str) -> None:
-        await self._state.set_persona(self._agent_key, persona)
+    async def set_persona(
+        self, persona: str, display_name: str | None = None,
+        confirm_memory_changes: bool | None = None,
+    ) -> None:
+        await self._state.set_persona(
+            await self._profile_key(), persona, display_name, confirm_memory_changes,
+        )
+
+    async def portrait(self) -> bytes | None:
+        return await self._state.portrait_for(await self._profile_key())
+
+    async def set_portrait(self, portrait: bytes) -> bool:
+        return await self._state.set_portrait(await self._profile_key(), portrait)
 
     async def greeting(self) -> str:
-        greeting = await self._state.greeting_for(self._agent_key)
+        return await self._greeting_for(await self._profile_key())
+
+    async def _greeting_for(self, key: str) -> str:
+        greeting = await self._state.greeting_for(key)
         if self._channel_name == "telegram" and greeting == "Hola, soy tu asistente de WhatsApp.":
             return "Hola, soy tu asistente de Telegram."
         return greeting
 
     async def set_greeting(self, greeting: str) -> None:
-        await self._state.set_greeting(self._agent_key, greeting)
+        await self._state.set_greeting(await self._profile_key(), greeting)
 
     async def notification_recipients(self) -> list[str]:
         participants = await self._state.participants_for(self._agent_key)
@@ -142,6 +165,24 @@ class WhatsAppAgentRuntime:
                 await self._client.send_text(
                     recipient_id, message.model_copy(update={"content": chunk})
                 )
+
+    async def send_image_notification(
+        self, recipient_id: str, image: ImageReply | ChartReply,
+    ) -> None:
+        send_image = getattr(self._client, "send_image", None)
+        if send_image is not None and self._channel_name == "whatsapp":
+            try:
+                async with self._recipient_locks[recipient_id]:
+                    await asyncio.wait_for(send_image(recipient_id, image), timeout=30)
+                return
+            except (WhatsAppTransportError, TimeoutError):
+                logger.warning("No se pudo adjuntar una imagen de WhatsApp")
+        if isinstance(image, ChartReply):
+            description = image.caption or image.title
+            fallback = f"{description}\n\nNo se pudo adjuntar el gráfico."
+        else:
+            fallback = f"{image.caption}\n\nImagen disponible mediante enlace: {image.url}"
+        await self.send_notification(recipient_id, fallback.strip())
 
     async def run_once(self) -> None:
         purge = getattr(self._state, "purge_expired_images", None)
@@ -181,8 +222,9 @@ class WhatsAppAgentRuntime:
         conversation_id = await self._state.conversation_for(
             self._agent_key, inbound.sender_id
         )
-        capabilities = await self.capabilities()
-        greeting = await self.greeting()
+        profile_key = await self._profile_key()
+        capabilities = await self._state.capabilities_for(profile_key)
+        greeting = await self._greeting_for(profile_key)
         # A status call is deliberately limited to messages that Artemis will answer.
         await self._client.mark_read(inbound.id, typing=True)
         records = []
@@ -232,6 +274,7 @@ class WhatsAppAgentRuntime:
                 plan=ExecutionPlan(conversation_id=conversation_id, nodes=[]), executions=[],
             )
         else:
+            profile = await self._state.persona_for(profile_key)
             response = await self._handle(
                 IncomingMessage(
                     id=uuid5(NAMESPACE_URL, f"{self._channel_name}:{self._agent_key}:{inbound.id}"),
@@ -239,17 +282,22 @@ class WhatsAppAgentRuntime:
                     channel=Channel(
                         name=self._channel_name, version="agent/v1",
                         allowed_capabilities=capabilities, assistant_greeting=greeting,
-                        assistant_persona=await self.persona(), natural_conversation=True,
+                        assistant_persona=profile.persona, assistant_persona_core=profile.core,
+                        confirm_memory_changes=profile.confirm_memory_changes,
+                        natural_conversation=True,
                         agent_name=agent,
                     ),
                     content=content, ephemeral_image_context=bool(records),
+                    provider_message_id=inbound.id,
                     image_context=ImageIngestion.context(records),
                 )
             )
         outgoing = response.message
-        if outgoing.deferred:
-            await self._state.mark_completed(self._agent_key, inbound)
-            return
+        if not outgoing.deferred:
+            await self.send_result(inbound.sender_id, outgoing, inbound.id)
+        await self._state.mark_completed(self._agent_key, inbound)
+
+    def _format_result(self, outgoing: OutgoingMessage) -> tuple[OutgoingMessage, list[str]]:
         if self._channel_name == "telegram":
             outgoing = outgoing.model_copy(update={"reaction_options": []})
         menu = ""
@@ -286,16 +334,44 @@ class WhatsAppAgentRuntime:
                 )
                 chunks.extend(whatsapp_chunks(choices + "\n\nReacciona aquí con el emoji elegido. "
                                                "Opciones válidas durante 15 minutos."))
-        async with self._recipient_locks[inbound.sender_id]:
-            for chunk in chunks:
-                sent_id = await self._client.send_text(
-                    inbound.sender_id, outgoing.model_copy(update={"content": chunk}), inbound.id
+        return outgoing, chunks
+
+    async def _send_result_text(
+        self, recipient: str, outgoing: OutgoingMessage, content: str,
+        last: bool, reply_to: str | None,
+    ) -> None:
+        sent_id = await self._client.send_text(
+            recipient, outgoing.model_copy(update={"content": content}), reply_to,
+        )
+        if last and outgoing.reaction_options:
+            await self._state.save_reaction_menu(
+                self._agent_key, recipient, sent_id, outgoing.reaction_options,
+            )
+
+    async def send_result(
+        self, recipient: str, outgoing: OutgoingMessage, reply_to: str | None = None,
+    ) -> None:
+        outgoing, chunks = self._format_result(outgoing)
+        async with self._recipient_locks[recipient]:
+            for index, chunk in enumerate(chunks):
+                await self._send_result_text(
+                    recipient, outgoing, chunk, index == len(chunks) - 1, reply_to,
                 )
-            if outgoing.reaction_options:
-                await self._state.save_reaction_menu(
-                    self._agent_key, inbound.sender_id, sent_id, outgoing.reaction_options
+        for image in outgoing.images:
+            await self.send_image_notification(recipient, image)
+
+    async def send_result_part(
+        self, recipient: str, outgoing: OutgoingMessage, part: int, reply_to: str | None,
+    ) -> bool:
+        outgoing, chunks = self._format_result(outgoing)
+        if part < len(chunks):
+            async with self._recipient_locks[recipient]:
+                await self._send_result_text(
+                    recipient, outgoing, chunks[part], part == len(chunks) - 1, reply_to,
                 )
-        await self._state.mark_completed(self._agent_key, inbound)
+        elif part < len(chunks) + len(outgoing.images):
+            await self.send_image_notification(recipient, outgoing.images[part - len(chunks)])
+        return part + 1 >= len(chunks) + len(outgoing.images)
 
     async def _run(self) -> None:
         delay = 1.0

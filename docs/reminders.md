@@ -1,6 +1,27 @@
 # Recordatorios
 
-Abre **Tools → Recordatorios**. Cada recordatorio consta de un **mensaje** y un
+## Desde WhatsApp o Telegram
+
+Asigna **Tareas programadas** en **Agentes**. Desde el chat, puedes pedir:
+
+- «En 10 minutos avísame de la reunión».
+- «En dos horas busca Matrix en TMDB y dime qué encuentras».
+- «Cuando termine el trabajo 1a2b3c4d de Antigravity, avísame».
+- «Cuando la descarga 42 termine en Usenet, busca su título en TMDB».
+- «Muéstrame mis tareas programadas» o «Cancela la tarea ID».
+
+Para poner una fecha exacta, indica la hora y la zona horaria. Las condiciones se
+pueden comprobar con las herramientas de consulta de las habilidades asignadas, o
+siguiendo un trabajo de Codex o Antigravity del mismo chat. Las acciones se envían
+a la habilidad asignada cuando llega el momento y conservan sus confirmaciones
+habituales. Cada aviso o resultado vuelve al chat que programó la tarea.
+
+Si Artemis se interrumpe durante una acción, avisa de que el resultado quedó sin
+verificar. Un fallo al enviar el aviso se reintenta sin volver a ejecutar la acción.
+
+## Desde el panel
+
+Abre **Tools → Recordatorios**. Cada recordatorio creado en el panel consta de un **mensaje** y un
 **disparador**. El aviso se envía una sola vez por el tool compartido de Notificaciones.
 
 ## Fecha y hora

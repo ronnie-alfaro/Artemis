@@ -1,8 +1,26 @@
 # Olympus y conexiones
 
-El panel de usuario de Artemis muestra Inicio, Agentes, Conexiones, Recordatorios y Ajustes. Olympus conserva las herramientas de instalación, incluidos Cerebro, Context Builder, Webhooks globales y Habilidades. Los enlaces anteriores siguen funcionando para el administrador.
+El menú normal de Artemis incluye PERSONA y Webhooks. Las sesiones de administrador
+muestran, debajo del menú normal, la sección **Olympus** con Usuarios, Tareas,
+Habilidades, Cerebro y Context Builder. Los enlaces anteriores siguen funcionando.
 
 `/olympus` exige la sesión web de administrador. El token heredado de la API conserva su uso para automatizaciones y no concede acceso al directorio de Olympus. Preparar o suspender una cuenta y revocar las otras sesiones del administrador requiere haber iniciado sesión en los últimos diez minutos. Las operaciones se registran en PostgreSQL. Las cuentas pendientes carecen de credenciales y acceso hasta que los agentes, canales, memoria y ejecución estén aislados por propietario. El despliegue no crea cuentas de ejemplo.
+
+## Visor de tareas
+
+En **Olympus → Tareas**, selecciona un usuario y abre el agente y el estado que
+quieres revisar. El visor incluye Codex, Antigravity, conversación y tareas
+programadas. Muestra el total por rama y hasta 50 tareas recientes en cada una.
+Busca por ID completo o por el prefijo que aparece en el chat para encontrar una
+tarea anterior.
+
+El detalle incluye la petición, el resultado o error registrado, el canal, las
+fechas y, cuando están disponibles, la entrega y los intentos del proveedor. Para
+un fallo de Codex o Antigravity muestra la referencia al registro en el host del
+trabajador. El visor es de solo lectura.
+
+Las colas existentes pertenecen al administrador de esta instalación. Las
+cuentas pendientes o suspendidas no tienen una cola propia.
 
 ## Cifrado local
 

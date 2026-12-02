@@ -7,11 +7,22 @@ Los bots de WhatsApp y Telegram usan AGY por defecto. El usuario puede preguntar
 
 ## Configurar el bot
 
-En **Agentes → WhatsApp/Telegram → PERSONA** define personalidad, tono y comportamiento. Por ejemplo:
+En **PERSONA**, elige un agente para definir su personalidad,
+tono y comportamiento. Por ejemplo:
 
 > Eres Artemis, cercana, ingeniosa y directa. Responde en español, brevemente, y amplía cuando te lo pidan. Ayuda a usar la aplicación y pregunta cuando la petición sea ambigua. Usa humor ocasional sin ocultar errores.
 
-Guarda la PERSONA. Se aplica desde el siguiente mensaje, sin reiniciar el canal. Cada identidad de bot tiene su perfil independiente en PostgreSQL; Telegram y WhatsApp no comparten personalidad ni conversaciones. Los trabajos ya en cola mantienen la PERSONA con la que fueron recibidos.
+Guarda la PERSONA. Se aplica desde el siguiente mensaje en todos los canales del
+agente. Los trabajos ya en cola mantienen la PERSONA que recibieron y cada canal
+conserva su historial de conversaciones.
+
+Puedes crear un agente por nombre y configurar su PERSONA y habilidades antes de
+asignarle un canal. En **Agentes → Canales → Agregar canal** puedes crear una nueva
+conexión para ese agente con su propia API key de WhatsApp o con el token del bot
+y los IDs autorizados de Telegram. También puedes asignar una conexión existente.
+Las conexiones principales siguen disponibles en **Conexiones**. Las conexiones existentes
+se incorporan con sus perfiles y habilidades actuales. Si quieres que dos
+conexiones compartan perfil, asígnalas al mismo agente.
 
 Las habilidades asignadas determinan qué puede usar el asistente. No hace falta asignar `antigravity.assistant` para conversar: AGY es el motor por defecto. Esa habilidad opcional conserva la función avanzada de desarrollo del proyecto y sus permisos existentes. El saludo configurado se ofrece a AGY como sugerencia, sin repetirlo en cada turno.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import secrets
@@ -20,13 +21,17 @@ from app.agents.antigravity import AntigravityAgent
 from app.agents.codex import CodexAgent
 from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
+from app.agents.google_workspace import GoogleWorkspaceAgent
 from app.agents.karakeep import KarakeepAgent
 from app.agents.memory import MemoryAgent
+from app.agents.reminders import RemindersAgent
 from app.agents.seerr import SeerrAgent
 from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
 from app.agents.tmdb import TmdbAgent
 from app.agents.usenet import UsenetAgent
+from app.agents.usgs import UsgsAgent
+from app.api.agent_directory import install_agent_directory
 from app.api.antigravity import install_antigravity_routes
 from app.api.codex import install_codex_routes
 from app.api.context_builder import router as context_builder_router
@@ -39,17 +44,21 @@ from app.api.olympus import install_olympus
 from app.api.operator_auth import (
     LOGIN,
     LOGOUT,
+    SIGNUP,
+    SIGNUP_COUNTRY,
     STATUS,
     get_store,
     install_operator_auth,
     operator_auth_lifespan,
     require_api_auth,
+    require_persona_owner,
     session_identity,
 )
 from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
 from app.api.usenet import install_usenet_routes
 from app.api.webhooks import install_webhook_routes, is_webhook_ingest
+from app.application.agent_channels import AgentChannels
 from app.application.antigravity import AntigravityDeliveryWorker, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.channels import ChannelController
@@ -67,7 +76,9 @@ from app.application.orchestrator import (
     Orchestrator,
     PlanningError,
 )
+from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
 from app.application.registry import AgentRegistry
+from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
 from app.application.skill_sessions import SkillSessionRouter
@@ -104,9 +115,17 @@ from app.domain.seerr import (
     SeerrConfigurationStatus,
     SeerrSettings,
 )
-from app.domain.skills import MEMORY_CAPABILITY, TERRAQUAKE_CAPABILITY, TMDB_CAPABILITY
+from app.domain.skills import (
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    TERRAQUAKE_CAPABILITY,
+    TMDB_CAPABILITY,
+    USGS_CAPABILITY,
+)
 from app.domain.usenet import UsenetClient, UsenetClientError
 from app.domain.whatsapp import (
+    AgentPersona,
+    PersonaUpdate,
     WhatsAppAgentProfile,
     WhatsAppAgentProfileUpdate,
     WhatsAppChannelStatus,
@@ -114,19 +133,28 @@ from app.domain.whatsapp import (
     WhatsAppSkillBinding,
     WhatsAppSkillSelection,
 )
+from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.approval_state import PostgresApprovalStore
 from app.infrastructure.channel_config import PostgresChannelConfigurationStore
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.curiosity import PostgresExplorationStore
+from app.infrastructure.database_config import configured_database_url
 from app.infrastructure.karakeep_config import PostgresKarakeepConfigurationStore
 from app.infrastructure.karakeep_http import HttpKarakeepClient
 from app.infrastructure.karakeep_unconfigured import UnconfiguredKarakeepClient
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.persona_migration import migrate_personas
 from app.infrastructure.reminders import PostgresReminderStore
 from app.infrastructure.seerr_config import PostgresSeerrConfigurationStore
 from app.infrastructure.seerr_http import HttpSeerrClient
 from app.infrastructure.seerr_unconfigured import UnconfiguredSeerrClient
+from app.infrastructure.service_secrets import (
+    clear_service_secrets,
+    load_service_secrets,
+    service_secret,
+    service_secret_source,
+)
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
 from app.infrastructure.telegram_http import HttpTelegramClient
@@ -149,6 +177,8 @@ from app.tools.seerr import SeerrRequestTool
 from app.tools.terraquake import Query as TerraQuakeQuery
 from app.tools.terraquake import TerraQuakeTool
 from app.tools.tools_memory import MemoryTool
+from app.tools.usgs import Query as UsgsQuery
+from app.tools.usgs import UsgsTool
 
 REQUESTS = Counter("artemis_requests_total", "Artemis requests", ["path", "status"])
 
@@ -159,8 +189,8 @@ def build_orchestrator(
     usenet_client: UsenetClient | None = None,
 ) -> Orchestrator:
     approvals = ApprovalStore()
-    tools = ToolRegistry(approvals)
     memory = MemoryManager()
+    tools = ToolRegistry(approvals)
     for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
@@ -186,9 +216,14 @@ def build_orchestrator(
     tools.register(GitHubTool(), authorized_agents={"github", "control-plane"})
     github_agent = GitHubAgent(tools)
     agents.register(github_agent)
+    google_agent = GoogleWorkspaceAgent(approvals)
+    agents.register(google_agent)
     tools.register(TerraQuakeTool(), authorized_agents={"terraquake", "control-plane"})
     terraquake_agent = TerraQuakeAgent(tools)
     agents.register(terraquake_agent)
+    tools.register(UsgsTool(), authorized_agents={"usgs", "control-plane"})
+    usgs_agent = UsgsAgent(tools)
+    agents.register(usgs_agent)
     curiosity_tool = CuriosityTool()
     tools.register(curiosity_tool, authorized_agents={"curiosity"})
     curiosity_agent = CuriosityAgent(tools, curiosity_tool)
@@ -204,11 +239,15 @@ def build_orchestrator(
         tools.register(AntigravityTool(antigravity_queue, create_tool), authorized_agents={
             *(agent.definition.name for agent in skill_agents), "control-plane",
         })
+    reminders = ReminderService(tools)
+    reminders_agent = RemindersAgent(reminders)
+    agents.register(reminders_agent)
     status_agent = StatusAgent(
         {
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+                google_agent, reminders_agent, usgs_agent,
             )
             for capability in agent.definition.capabilities
         }
@@ -233,7 +272,6 @@ def build_orchestrator(
             "reminders",
         },
     )
-    reminders = ReminderService(tools)
     tools.register(
         CreateReminderTool(reminders),
         authorized_agents={
@@ -242,7 +280,7 @@ def build_orchestrator(
         },
     )
     selectors = CompositeCapabilitySelector(
-        terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
+        usgs_agent, terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
     )
     orchestrator = Orchestrator(
         CapabilityPlanner(agents, selectors), DAGExecutor(agents), sessions,
@@ -263,7 +301,7 @@ def build_orchestrator(
 
 
 def configured_tmdb_client() -> TmdbClient:
-    return TmdbClient(os.getenv("TMDB_RAT", ""), os.getenv("TMDB_API", ""))
+    return TmdbClient(service_secret("TMDB_RAT"), service_secret("TMDB_API"))
 
 
 def configured_seerr_client() -> SeerrClient | None:
@@ -294,6 +332,7 @@ def configured_karakeep_settings() -> KarakeepSettings | None:
 
 def create_app() -> FastAPI:
     orchestrator = build_orchestrator(configured_seerr_client(), configured_karakeep_client())
+    google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -304,7 +343,7 @@ def create_app() -> FastAPI:
         approval_store: PostgresApprovalStore | None = None
         saved_settings: SeerrSettings | None = None
         saved_karakeep_settings: KarakeepSettings | None = None
-        database_url, encryption_key = os.getenv("DATABASE_URL"), configured_cipher()
+        database_url, encryption_key = configured_database_url(), configured_cipher()
         if database_url and encryption_key:
             seerr_store = PostgresSeerrConfigurationStore(database_url, encryption_key)
             await seerr_store.start()
@@ -376,6 +415,13 @@ def create_app() -> FastAPI:
                 database_url, encryption_key,
             )
 
+        owner = await migrate_personas(database_url, MemoryManager()) if database_url else None
+        app.state.persona_owner = owner
+        directory = PostgresAgentDirectory(database_url, owner) if database_url and owner else None
+        if directory:
+            await directory.start()
+        app.state.agent_directory = directory
+
         images = (ImageIngestion(orchestrator.interaction_memory.memory)
                   if orchestrator.interaction_memory else None)
         if images:
@@ -389,13 +435,20 @@ def create_app() -> FastAPI:
             settings = WhatsAppSettings(agent_name=connection.agent_name, token=connection.token)
             client = (HttpTelegramClient(settings, set(connection.allowed_user_ids))
                       if provider == "telegram" else HttpWhatsAppClient(settings))
+
+            async def profile_key() -> str:
+                assert directory is not None
+                return directory.key(await directory.resolve(provider, connection.agent_name))
+
             return WhatsAppAgentRuntime(
-                settings, client, PostgresWhatsAppStateStore(database_url), orchestrator.handle,
+                settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
+                orchestrator.handle,
                 channel_name=provider, images=images,
                 allowed_recipient_ids=(
                     frozenset(str(value) for value in connection.allowed_user_ids)
                     if provider == "telegram" else None
                 ),
+                profile_key=profile_key if directory else None,
             )
 
         async def validate_telegram(connection: ChannelConnection) -> None:
@@ -439,11 +492,17 @@ def create_app() -> FastAPI:
             validate=validate_telegram,
         )
         app.state.whatsapp, app.state.telegram = runtime, telegram
+        agent_channels = AgentChannels(
+            {"whatsapp": runtime, "telegram": telegram}, directory, encryption_key,
+            channel_factory, validate_telegram,
+        )
+        app.state.agent_channels = agent_channels
         conversation_worker = ConversationSkillWorker(
             orchestrator.antigravity_queue,  # type: ignore[attr-defined]
             lambda channel: {"whatsapp": runtime, "telegram": telegram}.get(channel),
             orchestrator.handle,
             orchestrator.approvals,  # type: ignore[attr-defined]
+            runtime_for=agent_channels.runtime,
         )
         bridge_url = os.getenv("ARTEMIS_BRIDGE_URL", "").strip().rstrip("/")
         allowed_bridge_urls = tuple(dict.fromkeys(
@@ -466,27 +525,33 @@ def create_app() -> FastAPI:
                 orchestrator.handle,
                 orchestrator.approvals.pending_for_conversation,  # type: ignore[attr-defined]
                 allowed_urls=allowed_bridge_urls, initially_enabled=bool(bridge_url),
+                runtime_for=agent_channels.runtime,
             )
             conversation_agent.bridge_enabled = bridge.enabled
+            bridge.execute_prepared = orchestrator.execute_prepared
+            orchestrator.defer_skill = bridge_store.enqueue_skill
             if orchestrator.skill_sessions:
                 orchestrator.skill_sessions.bridge_commands = bridge.enabled
         app.state.conversation_bridge = bridge
-        await runtime.start()
-        await telegram.start()
+        for controller in (runtime, telegram):
+            await controller.start()
+            if directory and controller.connection:
+                await directory.resolve(controller.provider, controller.connection.agent_name)
+        await agent_channels.start()
         if bridge:
             bridge.start()
         await conversation_worker.start()
         if orchestrator.interaction_memory:
             await orchestrator.interaction_memory.start()
-        telegram_deliveries = []
+        deliveries = []
         for queue, worker_type in (
             (orchestrator.codex_queue, CodexDeliveryWorker),  # type: ignore[attr-defined]
             (orchestrator.antigravity_queue, AntigravityDeliveryWorker),  # type: ignore[attr-defined]
         ):
             if queue.directory:
-                worker = worker_type(queue, telegram)
+                worker = worker_type(queue, agent_channels)
                 await worker.start()
-                telegram_deliveries.append(worker)
+                deliveries.append(worker)
 
         notifier: WebhookNotificationWorker | None = None
         app.state.webhook_notifier = None
@@ -516,41 +581,35 @@ def create_app() -> FastAPI:
             reminder_store = PostgresReminderStore(database_url)
             await reminder_store.start()
             reminder_service.store = reminder_store
+            ReminderChat(
+                {"whatsapp": runtime, "telegram": telegram},
+                {"codex": orchestrator.codex_queue,  # type: ignore[attr-defined]
+                 "antigravity": orchestrator.antigravity_queue},  # type: ignore[attr-defined]
+                orchestrator.handle,
+                runtime_for=agent_channels.runtime,
+            ).bind(reminder_service)
             reminder_worker = ReminderWorker(reminder_service)
             await reminder_worker.start()
-        codex_delivery = None
-        if runtime and orchestrator.codex_queue.directory:  # type: ignore[attr-defined]
-            codex_delivery = CodexDeliveryWorker(orchestrator.codex_queue, runtime)  # type: ignore[attr-defined]
-            await codex_delivery.start()
-        antigravity_delivery = None
-        if runtime and orchestrator.antigravity_queue.directory:  # type: ignore[attr-defined]
-            antigravity_delivery = AntigravityDeliveryWorker(
-                orchestrator.antigravity_queue, runtime  # type: ignore[attr-defined]
-            )
-            await antigravity_delivery.start()
         try:
             yield
         finally:
-            await app.state.minions.close()
             if bridge:
                 await bridge.close()
+                orchestrator.defer_skill = None
                 conversation_agent.bridge_store = None
                 conversation_agent.bridge_enabled = None
                 if orchestrator.skill_sessions:
                     orchestrator.skill_sessions.bridge_commands = None
             await conversation_worker.stop()
+            await app.state.minions.close()
             if images:
                 await images.stop()
             if orchestrator.interaction_memory:
                 await orchestrator.interaction_memory.stop()
-            for worker in telegram_deliveries:
+            for worker in deliveries:
                 await worker.stop()
             if telegram:
                 await telegram.stop()
-            if antigravity_delivery:
-                await antigravity_delivery.stop()
-            if codex_delivery:
-                await codex_delivery.stop()
             if reminder_worker:
                 await reminder_worker.stop()
             if reminder_store:
@@ -561,6 +620,9 @@ def create_app() -> FastAPI:
                 await channel_store.aclose()
             if runtime:
                 await runtime.stop()
+            await agent_channels.stop()
+            if directory:
+                await directory.aclose()
             if seerr_store:
                 await seerr_store.aclose()
             if karakeep_store:
@@ -582,8 +644,12 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def combined_lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with operator_auth_lifespan(app), lifespan(app):
-            yield
+        await load_service_secrets()
+        try:
+            async with operator_auth_lifespan(app), lifespan(app):
+                yield
+        finally:
+            clear_service_secrets()
 
     app = FastAPI(
         title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json",
@@ -603,9 +669,12 @@ def create_app() -> FastAPI:
     )
     register_memory_contracts(native)
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
+    native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
     app.state.native_tools = native
-    app.state.minions = MinionDispatcher({"local": LocalExecutor(native)})
-    install_minion_routes(app, app.state.minions, native)
+    minions = MinionDispatcher({"local": LocalExecutor(native)})
+    app.state.minions = minions
+    orchestrator.bind_minions(minions)
+    install_minion_routes(app, minions, native)
     install_memory_routes(app, MemoryManager())
     install_usenet_routes(app, orchestrator)
     install_skill_routes(app, orchestrator)
@@ -623,7 +692,7 @@ def create_app() -> FastAPI:
         supplied_id = request.headers.get("x-request-id", "")
         valid_id = re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", supplied_id)
         request_id = supplied_id if valid_id else str(uuid4())
-        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip()
+        admin_token = service_secret("ARTEMIS_ADMIN_TOKEN").strip()
         store = get_store(request)
         path = request.url.path
         metrics_path = path == "/metrics" or path.startswith("/metrics/")
@@ -631,7 +700,8 @@ def create_app() -> FastAPI:
         headers = {"x-request-id": request_id}
         if controlled:
             headers["Cache-Control"] = "no-store"
-        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT}
+        public_paths = {"/api/v1/health", "/api/v1/ready", STATUS, LOGIN, LOGOUT,
+                        SIGNUP, SIGNUP_COUNTRY}
         if (
             controlled
             and (require_api_auth() or store is not None or admin_token)
@@ -668,7 +738,10 @@ def create_app() -> FastAPI:
     async def configuration_validation_error(
         request: Request, exc: RequestValidationError,
     ) -> Response:
-        if request.url.path.startswith("/api/v1/channels/"):
+        if request.url.path.startswith("/api/v1/channels/") or (
+            request.url.path.startswith("/api/v1/agent-directory/")
+            and "/channels/" in request.url.path
+        ):
             return JSONResponse(
                 status_code=422, content={"detail": "Configuración del canal inválida."},
             )
@@ -714,8 +787,9 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/skills/github/configuration")
     async def github_configuration() -> dict[str, object]:
-        return {"configured": bool(os.getenv("GITHUB_TOKEN")),
-                "credential_source": "environment", "base_url": "https://api.github.com"}
+        return {"configured": bool(service_secret("GITHUB_TOKEN")),
+                "credential_source": service_secret_source("GITHUB_TOKEN"),
+                "base_url": "https://api.github.com"}
 
     @app.get("/api/v1/channels/whatsapp", response_model=WhatsAppChannelStatus)
     async def whatsapp_status() -> WhatsAppChannelStatus:
@@ -758,7 +832,8 @@ def create_app() -> FastAPI:
         if controller.store is None:
             raise HTTPException(503, "Configura el cifrado y PostgreSQL para guardar los canales.")
         try:
-            result = await controller.configure(payload)
+            channel_manager: AgentChannels = app.state.agent_channels
+            result = await channel_manager.configure_default(controller, payload)
         except ValueError:
             raise HTTPException(422, "Revisa el token y los identificadores de usuarios.") from None
         except ConfigurationEncryptionError:
@@ -777,11 +852,15 @@ def create_app() -> FastAPI:
 
     def whatsapp_assignable_capabilities() -> list[str]:
         configured_capabilities = {
+            REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
+            USGS_CAPABILITY: True,
             MEMORY_CAPABILITY: True,
-            "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
+            "github.repositories": bool(service_secret("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,
+            "google.workspace": isinstance(google_agent, GoogleWorkspaceAgent)
+            and (google_agent.google.directory / "client").is_file(),
             TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,
             "usenet.downloads": app.state.usenet_configured,
@@ -965,7 +1044,6 @@ def create_app() -> FastAPI:
         runtime = configured_whatsapp_runtime_for(agent_name)
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.put("/api/v1/agents/whatsapp/{agent_name}/profile", response_model=WhatsAppAgentProfile)
@@ -973,17 +1051,12 @@ def create_app() -> FastAPI:
         agent_name: str, payload: WhatsAppAgentProfileUpdate
     ) -> WhatsAppAgentProfile:
         runtime = configured_whatsapp_runtime_for(agent_name)
-        if payload.persona is not None and not payload.persona.strip():
-            raise HTTPException(422, "La PERSONA no puede estar vacía.")
         if payload.greeting is not None:
             if not payload.greeting.strip():
                 raise HTTPException(422, "El saludo no puede estar vacío.")
             await runtime.set_greeting(payload.greeting.strip())
-        if payload.persona is not None:
-            await runtime.set_persona(payload.persona.strip())
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.get("/api/v1/agents/telegram/{agent_name}/skills", response_model=WhatsAppSkillBinding)
@@ -1021,7 +1094,6 @@ def create_app() -> FastAPI:
         runtime = configured_telegram_runtime_for(agent_name)
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
 
     @app.put("/api/v1/agents/telegram/{agent_name}/profile", response_model=WhatsAppAgentProfile)
@@ -1029,18 +1101,73 @@ def create_app() -> FastAPI:
         agent_name: str, payload: WhatsAppAgentProfileUpdate
     ) -> WhatsAppAgentProfile:
         runtime = configured_telegram_runtime_for(agent_name)
-        if payload.persona is not None and not payload.persona.strip():
-            raise HTTPException(422, "La PERSONA no puede estar vacía.")
         if payload.greeting is not None:
             if not payload.greeting.strip():
                 raise HTTPException(422, "El saludo no puede estar vacío.")
             await runtime.set_greeting(payload.greeting.strip())
-        if payload.persona is not None:
-            await runtime.set_persona(payload.persona.strip())
         return WhatsAppAgentProfile(
             agent_name=agent_name, greeting=await runtime.greeting(),
-            persona=await runtime.persona(),
         )
+
+    @app.get("/api/v1/persona/{provider}", response_model=AgentPersona)
+    async def agent_persona(provider: Provider, request: Request) -> AgentPersona:
+        require_persona_owner(request)
+        status = getattr(app.state, provider).status()
+        if not status.agent_name:
+            raise HTTPException(404, "Agente sin configurar.")
+        runtime = persona_runtime(provider, status.agent_name)
+        return await persona_response(status.agent_name, runtime)
+
+    def persona_runtime(provider: Provider, agent_name: str) -> WhatsAppAgentRuntime:
+        lookup = (configured_whatsapp_runtime_for if provider == "whatsapp"
+                  else configured_telegram_runtime_for)
+        return lookup(agent_name)
+
+    async def persona_response(agent_name: str, runtime: WhatsAppAgentRuntime) -> AgentPersona:
+        profile = await runtime.persona_profile()
+        return AgentPersona(
+            agent_name=agent_name, persona=profile.persona, display_name=profile.display_name,
+            confirm_memory_changes=profile.confirm_memory_changes,
+        )
+
+    @app.put("/api/v1/persona/{provider}/{agent_name}", response_model=AgentPersona)
+    async def update_agent_persona(
+        provider: Provider, agent_name: str, payload: PersonaUpdate, request: Request,
+    ) -> AgentPersona:
+        require_persona_owner(request)
+        runtime = persona_runtime(provider, agent_name)
+        persona = payload.persona.strip()
+        if not persona:
+            raise HTTPException(422, "La PERSONA no puede estar vacía.")
+        await runtime.set_persona(persona, payload.display_name, payload.confirm_memory_changes)
+        return await persona_response(agent_name, runtime)
+
+    @app.get("/api/v1/persona/{provider}/{agent_name}/portrait")
+    async def get_agent_portrait(provider: Provider, agent_name: str, request: Request) -> Response:
+        require_persona_owner(request)
+        portrait = await persona_runtime(provider, agent_name).portrait()
+        if portrait is None:
+            raise HTTPException(404, "El agente no tiene un retrato personalizado.")
+        return Response(portrait, media_type="image/webp")
+
+    @app.put("/api/v1/persona/{provider}/{agent_name}/portrait")
+    async def upload_agent_portrait(
+        provider: Provider, agent_name: str, request: Request,
+    ) -> Response:
+        require_persona_owner(request)
+        runtime = persona_runtime(provider, agent_name)
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "La imagen debe pesar como máximo 5 MB.")
+            data.extend(chunk)
+        try:
+            portrait = await asyncio.to_thread(normalize_portrait, bytes(data))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        if not await runtime.set_portrait(portrait):
+            raise HTTPException(409, "No se pudo actualizar el retrato de este agente.")
+        return Response(portrait, media_type="image/webp")
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     async def chat(payload: ChatRequest) -> ChatResponse:
@@ -1074,21 +1201,29 @@ def create_app() -> FastAPI:
         orchestrator: Orchestrator = app.state.orchestrator
         approval = orchestrator.approvals.approve(approval_id)  # type: ignore[attr-defined]
         await orchestrator.approvals.flush()  # type: ignore[attr-defined]
-        if (
-            approval.tool_name in {"seerr.create_request", "seerr.api_write"}
-            and orchestrator.seerr_agent  # type: ignore[attr-defined]
-        ):
-            await orchestrator.seerr_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.tool_name == "karakeep.create_bookmark" and orchestrator.karakeep_agent:  # type: ignore[attr-defined]
-            await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
-            await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.agent_name == "memory" and approval.tool_name in {
-            "memory.remember", "memory.update",
-        } and "_conversation" in approval.parameters:
-            memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
-            if isinstance(memory_agent, MemoryAgent):
-                await memory_agent.approve_operation(approval)
+
+        async def execute_approved() -> dict[str, object]:
+            if (
+                approval.tool_name in {"seerr.create_request", "seerr.api_write"}
+                and orchestrator.seerr_agent  # type: ignore[attr-defined]
+            ):
+                await orchestrator.seerr_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.tool_name == "karakeep.create_bookmark" and orchestrator.karakeep_agent:  # type: ignore[attr-defined]
+                await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.agent_name == "google" and isinstance(google_agent, GoogleWorkspaceAgent):
+                await google_agent.approve_operation(approval)
+            if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
+                await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.agent_name == "memory" and approval.tool_name in {
+                "memory.remember", "memory.update",
+            } and "_conversation" in approval.parameters:
+                memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
+                if isinstance(memory_agent, MemoryAgent):
+                    await memory_agent.approve_operation(approval)
+            return {}
+
+        if approval.agent_name in {"seerr", "karakeep", "google", "usenet", "memory"}:
+            await minions.run_skill(approval.tool_name, execute_approved)
         return orchestrator.approvals.get(approval_id)  # type: ignore[attr-defined,no-any-return]
 
     @app.post("/api/v1/approvals/{approval_id}/reject", response_model=ApprovalRequest)
@@ -1098,6 +1233,7 @@ def create_app() -> FastAPI:
         await orchestrator.approvals.flush()  # type: ignore[attr-defined]
         return rejected  # type: ignore[no-any-return]
 
+    install_agent_directory(app, whatsapp_assignable_capabilities)
     return app
 
 

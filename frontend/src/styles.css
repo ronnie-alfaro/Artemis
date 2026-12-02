@@ -88,3 +88,41 @@
 .olympus-users li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .olympus-users li > div { flex: 1 1 180px; }
 .olympus-users small { display: block; color: var(--muted); margin-top: 4px; }
+.sidebar-admin {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--violet) 35%, var(--line));
+}
+.sidebar-admin-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  color: var(--violet);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.app-shell .sidebar .sidebar-admin button { color: var(--violet); }
+.app-shell .sidebar .sidebar-admin button.active {
+  border-color: color-mix(in srgb, var(--violet) 35%, var(--line));
+  background: color-mix(in srgb, var(--violet) 10%, var(--surface));
+  box-shadow: inset 3px 0 var(--violet);
+}
+.sidebar-collapsed .sidebar-admin-title { justify-content: center; padding-inline: 0; }
+.sidebar-collapsed .sidebar-admin-title span { display: none; }
+@media (max-width: 680px) {
+  .sidebar-admin {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .sidebar-admin-title, .sidebar-collapsed .sidebar-admin-title {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    padding-inline: 4px;
+  }
+  .sidebar-collapsed .sidebar-admin-title span { display: inline; }
+}

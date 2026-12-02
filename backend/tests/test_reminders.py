@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -10,10 +12,12 @@ from fastapi.testclient import TestClient
 from test_notifications_tool import Notifier
 from test_notifications_tool import Store as NotificationStore
 
-from app.api.main import create_app
+from app.api.main import build_orchestrator, create_app
+from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderWorker
-from app.domain.models import RiskLevel, Tool, ToolResult, utcnow
+from app.domain.models import Channel, IncomingMessage, RiskLevel, Tool, ToolResult, utcnow
 from app.domain.reminders import Reminder, ReminderCreate, ToolTrigger
+from app.domain.skills import REMINDERS_CAPABILITY
 
 
 class MemoryReminders:
@@ -33,6 +37,8 @@ class MemoryReminders:
             next_check_at=getattr(payload.trigger, "at", utcnow()),
             created_at=utcnow(),
             updated_at=utcnow(),
+            scope=getattr(payload, "scope", None),
+            action=getattr(payload, "action", None),
         )
         self.items[identifier] = reminder
         return reminder
@@ -43,9 +49,14 @@ class MemoryReminders:
     async def list(self):
         return [item for item in self.items.values() if item.status != "cancelled"]
 
-    async def set_state(self, identifier, status):
+    async def list_for_chat(self, scope):
+        return [item for item in await self.list() if item.scope == scope]
+
+    async def set_state(self, identifier, status, scope=None):
         item = self.items.get(identifier)
         if item is None or item.status not in {"active", "paused"}:
+            return None
+        if scope is not None and item.scope != scope:
             return None
         item.status = status
         self.claims.pop(identifier, None)
@@ -53,7 +64,7 @@ class MemoryReminders:
 
     async def claim_due(self):
         for item in self.items.values():
-            if item.status in {"active", "firing"} and item.next_check_at <= utcnow():
+            if item.status in {"active", "firing", "executing"} and item.next_check_at <= utcnow():
                 if item.id not in self.claims:
                     claim = uuid4()
                     self.claims[item.id] = claim
@@ -86,6 +97,21 @@ class MemoryReminders:
             item.status, item.notification_id = "completed", notification_id
             item.next_check_at = None
             self.claims.pop(identifier)
+
+    async def begin_action(self, identifier, claim):
+        item = self.items[identifier]
+        if self.claims.get(identifier) != claim or item.status != "firing":
+            return False
+        item.status = "executing"
+        return True
+
+    async def finish_action(self, identifier, claim, result):
+        item = self.items[identifier]
+        if self.claims.get(identifier) != claim or item.status != "executing":
+            return False
+        item.status = "firing"
+        item.action_result = result
+        return True
 
 
 class ReadStatus:
@@ -299,3 +325,124 @@ def test_disabled_notifications_retain_fired_reminder_until_queue_is_available(c
         assert len(app.state.notifications.store.items) == 1
 
     asyncio.run(scenario())
+
+
+@pytest.fixture
+def chat_scheduler(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARTEMIS_CODEX_QUEUE_DIR", str(tmp_path))
+    (tmp_path / "heartbeat").touch()
+    orchestrator = build_orchestrator()
+    service = orchestrator.reminders
+    service.store = MemoryReminders()
+    origin, other = uuid4(), uuid4()
+    allowed = [REMINDERS_CAPABILITY, "tmdb.catalog", "codex.assistant"]
+    channel = Channel(
+        name="telegram", agent_name="primary", natural_conversation=True,
+        allowed_capabilities=allowed,
+    )
+    runtime = SimpleNamespace(
+        status=lambda: SimpleNamespace(agent_name="primary"),
+        capabilities=AsyncMock(return_value=allowed),
+        recipient_for_conversation=AsyncMock(
+            side_effect=lambda conversation: {origin: "42", other: "43"}.get(conversation),
+        ),
+        send_notification=AsyncMock(),
+    )
+    dispatch = AsyncMock(return_value=SimpleNamespace(message=SimpleNamespace(content="Matrix")))
+    ReminderChat(
+        {"telegram": SimpleNamespace(runtime=runtime)}, {"codex": orchestrator.codex_queue},
+        dispatch,
+    ).bind(service)
+
+    async def send(content, *, conversation=origin, direct=True, identifier=None):
+        message = IncomingMessage(
+            id=identifier or uuid4(), channel=channel, conversation_id=conversation,
+            content=content if isinstance(content, str) else json.dumps(content),
+            required_capabilities=[REMINDERS_CAPABILITY] if direct else [],
+        )
+        return (await orchestrator.handle(message)).message.content
+
+    return service, orchestrator.codex_queue, origin, other, runtime, dispatch, send
+
+
+@pytest.mark.asyncio
+async def test_chat_delay_executes_once_and_retries_delivery(chat_scheduler):
+    service, _, _, other, runtime, dispatch, send = chat_scheduler
+    identifier = uuid4()
+    payload = {
+        "message": "Buscar película",
+        "trigger": {"kind": "delay", "seconds": 300},
+        "action": {"capability": "tmdb.catalog", "command": "busca Matrix"},
+    }
+    assert str(identifier) in await send(payload, identifier=identifier)
+    assert "Tarea programada" in await send(payload)  # A separate message creates a new task.
+    assert str(identifier) in await send(payload, identifier=identifier)
+    assert len(service.store.items) == 2
+    assert str(identifier) in await send("mis tareas programadas", direct=False)
+    assert "no tiene tareas" in await send("listar", conversation=other)
+    assert "No encontré" in await send(f"cancelar {identifier}", conversation=other)
+    reminder = await service.store.get(identifier)
+    assert not await ReminderWorker(service).run_once()
+    reminder.next_check_at = utcnow()
+    runtime.send_notification.side_effect = [RuntimeError("send failed"), None]
+    worker = ReminderWorker(service)
+    assert await worker.run_once()
+    assert reminder.status == "firing" and reminder.action_result == "Matrix"
+    reminder.next_check_at = utcnow()
+    assert await worker.run_once()
+    assert reminder.status == "completed"
+    dispatch.assert_awaited_once()
+    assert dispatch.await_args.args[0].required_capabilities == ["tmdb.catalog"]
+    assert runtime.send_notification.await_args.args == ("42", "Buscar película\n\nMatrix")
+
+
+@pytest.mark.asyncio
+async def test_chat_tracks_only_owned_jobs_and_rechecks_action_assignment(chat_scheduler):
+    service, queue, origin, other, runtime, dispatch, send = chat_scheduler
+    job = queue.submit(uuid4(), origin, "telegram", "Revisa el proyecto", "chat")
+    payload = {
+        "message": "El trabajo terminó",
+        "trigger": {"kind": "job", "skill": "codex", "job_id": str(job.id)[:8]},
+        "action": {"capability": "tmdb.catalog", "command": "busca Matrix"},
+    }
+    assert "este chat" in await send(payload, conversation=other)
+    assert "Tarea programada" in await send(payload)
+    [reminder] = service.store.items.values()
+    assert reminder.trigger.job_id == str(job.id)
+    worker = ReminderWorker(service)
+    assert await worker.run_once()
+    assert reminder.status == "active"
+    job.status = "completed"
+    queue.save(job)
+    reminder.next_check_at = utcnow()
+    runtime.capabilities.return_value = [REMINDERS_CAPABILITY, "codex.assistant"]
+    assert await worker.run_once()
+    assert reminder.status == "completed"
+    dispatch.assert_not_awaited()
+    assert "asignada" in reminder.action_result
+    assert runtime.send_notification.await_args.args[0] == "42"
+
+
+@pytest.mark.asyncio
+async def test_relative_chat_notice_routes_without_model_and_recovers_uncertain_action(
+    chat_scheduler,
+):
+    service, _, _, _, runtime, dispatch, send = chat_scheduler
+    assert "Tarea programada" in await send("En 10 minutos avísame de la reunión", direct=False)
+    [notice] = service.store.items.values()
+    assert notice.message == "de la reunión"
+    notice.next_check_at = utcnow()
+    assert await ReminderWorker(service).run_once()
+    runtime.send_notification.assert_awaited_once_with("42", "de la reunión")
+
+    assert "Tarea programada" in await send({
+        "message": "Buscar película",
+        "trigger": {"kind": "delay", "seconds": 300},
+        "action": {"capability": "tmdb.catalog", "command": "busca Matrix"},
+    })
+    _, action = service.store.items.values()
+    action.status = "executing"
+    action.next_check_at = utcnow()
+    assert await ReminderWorker(service).run_once()
+    dispatch.assert_not_awaited()
+    assert action.status == "completed" and "sin verificar" in action.action_result

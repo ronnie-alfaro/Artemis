@@ -1,5 +1,4 @@
 """Admin configuration and read-only simulation through the live Rust engine."""
-import os
 import re
 from typing import Any, Literal
 from uuid import UUID
@@ -9,12 +8,14 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.conversation_bridge import ProviderId, bridge_for, current_bot
-from app.application.context_builder import ContextSource, propose_core
+from app.api.operator_auth import require_persona_owner
+from app.application.context_builder import ContextSource
 from app.application.rust_bridge import INSTRUCTIONS, RustBridge
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.context_builder import ContextSettings
 from app.domain.models import Channel, IncomingMessage
 from app.domain.whatsapp import DEFAULT_PERSONA
+from app.infrastructure.service_secrets import service_secret
 
 router = APIRouter(prefix="/api/v1/context-builder", tags=["context-builder"])
 AgentChannel = Literal["whatsapp", "telegram"]
@@ -22,7 +23,7 @@ AgentChannel = Literal["whatsapp", "telegram"]
 
 def admin(request: Request) -> RustBridge:
     identity = getattr(request.state, "user", None)
-    if not os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip() and not (
+    if not service_secret("ARTEMIS_ADMIN_TOKEN").strip() and not (
         identity and identity["role"] == "admin"
     ):
         raise HTTPException(503, "Configura acceso administrativo para administrar el contexto.")
@@ -41,21 +42,6 @@ def active_agent(bridge: RustBridge, channel: AgentChannel) -> tuple[str, WhatsA
     if runtime is None:
         raise HTTPException(409, "Inicia el canal para consultar su perfil.")
     return bot, runtime
-
-
-class PersonaProposal(BaseModel):
-    extended: str = Field(min_length=1, max_length=8000)
-
-
-@router.post("/persona/propose")
-async def persona_proposal(value: PersonaProposal, request: Request) -> dict[str, str]:
-    admin(request)
-    return {"core": propose_core(value.extended)}
-
-
-class ProfileEdit(BaseModel):
-    core: str = Field(min_length=1, max_length=2000)
-    extended: str = Field(min_length=1, max_length=8000)
 
 
 class Simulation(BaseModel):
@@ -130,49 +116,6 @@ async def restore_settings(
     return {"revision": revision}
 
 
-@router.get("/persona/{channel}")
-async def persona(channel: AgentChannel, request: Request) -> dict[str, Any]:
-    bridge = admin(request)
-    bot, runtime = active_agent(bridge, channel)
-    original = await runtime.persona() or DEFAULT_PERSONA
-    agent = f"{channel}:{bot}"
-    core, extended, version = await context_source(bridge).persona(agent, original, 150)
-    try:
-        versions = await context_source(bridge).versions(agent)
-    except Exception:
-        versions = []
-    return {"core": core, "extended": extended, "original": original, "version": version,
-            "versions": sorted(versions, key=lambda item: item["updated_at"], reverse=True)[:30],
-            "suggestion": propose_core(extended)}
-
-
-@router.put("/persona/{channel}")
-async def update_persona(
-    channel: AgentChannel, value: ProfileEdit, request: Request,
-) -> dict[str, str]:
-    bridge = admin(request)
-    bot, runtime = active_agent(bridge, channel)
-    store = context_source(bridge).store
-    providers = await bridge.store.providers(channel, bot) or ["codex"]
-    effective = await store.effective(f"agent:{channel}:{bot}", providers)
-    core, extended = value.core.strip(), value.extended.strip()
-    if not core or not extended or any(
-        len(core.encode()) > options.components["core"].maximum * options.bytes_per_token
-        for options in effective.values()
-    ):
-        raise HTTPException(422, "El Core debe caber en el presupuesto de todos los proveedores.")
-    original = await runtime.persona() or DEFAULT_PERSONA
-    try:
-        version = await context_source(bridge).save_persona(
-            f"{channel}:{bot}", original, extended, core,
-        )
-    except Exception as error:
-        raise HTTPException(503, "No se pudo guardar el perfil en Chroma.") from error
-    if extended != original:
-        await runtime.set_persona(extended)
-    return {"revision": version}
-
-
 @router.get("/metrics")
 async def metrics(request: Request) -> list[dict[str, Any]]:
     return await context_source(admin(request)).store.metrics()
@@ -191,6 +134,7 @@ async def conversations(channel: AgentChannel, request: Request) -> list[dict[st
 
 @router.post("/simulate")
 async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
+    require_persona_owner(request)
     bridge = admin(request)
     bot, runtime = active_agent(bridge, value.channel)
     if len(bridge.context_token) < 32:
@@ -207,13 +151,13 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
         row = {"channel": value.channel, "bot": bot, "conversation": UUID(int=0), "ordinal": 0}
 
     conversation_agent = request.app.state.orchestrator.registry.get("conversation")
-    capabilities = [name for name in await runtime.capabilities()
-                    if name not in {"codex.assistant", "antigravity.assistant"}]
     message = IncomingMessage(channel=Channel(name=value.channel),
                               conversation_id=row["conversation"], content=value.message)
-    catalog = await conversation_agent.catalog_for(message, capabilities)
+    catalog = await conversation_agent.catalog_for(message, await runtime.capabilities())
+    profile = await runtime.persona_profile()
     context = {
-        "persona": await runtime.persona() or DEFAULT_PERSONA, "greeting": await runtime.greeting(),
+        "persona": profile.persona or DEFAULT_PERSONA, "persona_core": profile.core,
+        "greeting": await runtime.greeting(),
         "message": value.message, "image_context": "", "skills": catalog, "observations": [],
         "actions_remaining": 4,
     }

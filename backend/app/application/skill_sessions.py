@@ -14,15 +14,21 @@ from app.application.iteration import is_iteration_command
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
 from app.domain.models import IncomingMessage, ReactionOption
+from app.domain.reminders import CANCEL_SCHEDULE, RELATIVE_NOTICE
 from app.domain.skills import (
+    GOOGLE_CAPABILITY,
     MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
+    USGS_CAPABILITY,
     SkillPresentation,
     help_target,
 )
 
 SKILL_CAPABILITIES = {
+    "google": GOOGLE_CAPABILITY,
+    "reminders": REMINDERS_CAPABILITY,
     "memory": MEMORY_CAPABILITY,
     "curiosity": CURIOSITY_CAPABILITY,
     "github": "github.repositories",
@@ -33,6 +39,7 @@ SKILL_CAPABILITIES = {
     "karakeep": "karakeep.bookmarks",
     "seerr": "seerr.media",
     "tmdb": TMDB_CAPABILITY,
+    "usgs": USGS_CAPABILITY,
 }
 _SWITCH = re.compile(r"^/?(?:utiliza|usar|usa)\s+(.+)$", re.IGNORECASE)
 _SEARCH = re.compile(r"^(?:quiero\s+)?(?:busca(?:r|me)?|búscame|search)\s+", re.IGNORECASE)
@@ -70,7 +77,11 @@ class SkillSessionRouter:
     def _available(self, message: IncomingMessage) -> dict[str, str]:
         allowed = message.channel.allowed_capabilities
         return {skill: capability for skill, capability in SKILL_CAPABILITIES.items()
-                if capability in allowed or (not allowed and capability != CURIOSITY_CAPABILITY)}
+                if capability in allowed or (
+                    not allowed and capability not in {
+                        CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY,
+                    }
+                )}
 
     @staticmethod
     def _status(
@@ -102,7 +113,32 @@ class SkillSessionRouter:
             return message.model_copy(update={
                 "required_capabilities": [CURIOSITY_CAPABILITY],
             }), {CHAT_CONTEXT_KEY: "true"}
+        if message.channel.name == "whatsapp" and (
+            GOOGLE_CAPABILITY in message.channel.allowed_capabilities
+        ):
+            text = message.content.strip().casefold()
+            pending = self.approvals.pending_for_conversation(
+                message.conversation_id, agent_name="google",
+            )
+            if text.startswith("google ") or (pending and text in {"confirmo", "cancelar"}):
+                return message.model_copy(update={
+                    "required_capabilities": [GOOGLE_CAPABILITY],
+                }), {
+                    "google_direct_chat": "true",
+                    "google_approval_id": str(pending[0].id) if len(pending) == 1 else "",
+                }
         available = self._available(message)
+        if message.channel.natural_conversation and "reminders" in available:
+            text = message.content.strip()
+            cancel = CANCEL_SCHEDULE.fullmatch(text)
+            if (RELATIVE_NOTICE.fullmatch(text) or (cancel and len(cancel[1]) == 36)
+                    or text.casefold().strip("¿?¡! ") in {
+                        "mis tareas programadas", "tareas programadas",
+                        "muéstrame mis tareas programadas", "muestrame mis tareas programadas",
+                    }):
+                return message.model_copy(update={
+                    "required_capabilities": [REMINDERS_CAPABILITY],
+                }), {}
         if is_iteration_command(message.content) or is_sync_command(message.content):
             if "codex" not in available:
                 return self._status(message, "Codex no está asignado a esta conversación.")
@@ -195,5 +231,5 @@ class SkillSessionRouter:
                                 [ReactionOption(emoji=f"{i}️⃣",
                                                 label=self.presentations[key].name,
                                                 command=f"utiliza {key}")
-                                 for i, key in enumerate(available, 1)])
+                                 for i, key in enumerate(list(available)[:10], 1)])
         return message, {}

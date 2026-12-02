@@ -1,0 +1,79 @@
+:root,
+[data-palette="lavender"] {
+  --palette-paper: #fff8ed;
+  --palette-color: #56468d;
+  --palette-banner: #28203f;
+  --palette-glow: #63509a;
+}
+
+[data-palette="navy"] {
+  --palette-paper: #f5f8fd;
+  --palette-color: #235184;
+  --palette-dark-color: #a2c9fd;
+  --palette-banner: #102644;
+  --palette-glow: #345f90;
+  --palette-night: #111b2b;
+}
+
+[data-palette="emerald"] {
+  --palette-paper: #f4faf5;
+  --palette-color: #23644c;
+  --palette-dark-color: #9bd8b7;
+  --palette-banner: #123527;
+  --palette-glow: #39765a;
+  --palette-night: #12231b;
+}
+
+[data-palette="terracotta"] {
+  --palette-paper: #fff8ef;
+  --palette-color: #8a422e;
+  --palette-dark-color: #ffbca2;
+  --palette-banner: #49281f;
+  --palette-glow: #a65c43;
+  --palette-night: #251913;
+}
+
+[data-palette="rose"] {
+  --palette-paper: #fff7fa;
+  --palette-color: #863f63;
+  --palette-dark-color: #f6b5d4;
+  --palette-banner: #43263b;
+  --palette-glow: #925477;
+  --palette-night: #251923;
+}
+
+[data-palette="graphite"] {
+  --palette-paper: #f8f9fa;
+  --palette-color: #475469;
+  --palette-dark-color: #c3cede;
+  --palette-banner: #252c37;
+  --palette-glow: #566071;
+  --palette-night: #1a1e24;
+}
+
+:root[data-palette]:not([data-palette="lavender"]) {
+  --bg: color-mix(in srgb, var(--palette-color) 8%, var(--palette-paper));
+  --surface: var(--palette-paper);
+  --surface-raised: color-mix(in srgb, var(--palette-color) 5%, var(--surface));
+  --sidebar: color-mix(in srgb, var(--palette-color) 12%, var(--surface));
+  --line: color-mix(in srgb, var(--palette-color) 40%, var(--surface));
+  --muted: color-mix(in srgb, var(--palette-banner) 78%, var(--surface));
+  --text: color-mix(in srgb, var(--palette-banner) 88%, #111);
+  --blue: var(--palette-color);
+  --soft: color-mix(in srgb, var(--palette-color) 10%, var(--surface));
+  --violet: var(--blue);
+  --shadow: 3px 3px 0 color-mix(in srgb, var(--palette-color) 23%, var(--surface));
+}
+
+:root[data-theme="dark"][data-palette]:not([data-palette="lavender"]) {
+  --bg: var(--palette-night);
+  --surface: color-mix(in srgb, var(--palette-dark-color) 7%, var(--bg));
+  --surface-raised: color-mix(in srgb, var(--palette-dark-color) 12%, var(--bg));
+  --sidebar: color-mix(in srgb, var(--palette-dark-color) 4%, var(--bg));
+  --line: color-mix(in srgb, var(--palette-dark-color) 28%, var(--bg));
+  --muted: color-mix(in srgb, var(--palette-dark-color) 33%, #c8c5c9);
+  --text: color-mix(in srgb, var(--palette-dark-color) 20%, #fff);
+  --blue: var(--palette-dark-color);
+  --soft: var(--surface-raised);
+  --shadow: 3px 3px 0 color-mix(in srgb, var(--bg) 65%, black);
+}

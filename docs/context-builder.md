@@ -33,16 +33,12 @@ heredado y los workers explícitos de desarrollo mantienen sus contratos.
 
 ## Identidad y aislamiento
 
-El texto de **Agentes → PERSONA** sigue siendo la fuente canónica de Extended en
-PostgreSQL. Al guardar en el editor del Context Builder, Chroma aloja una copia
-inalterada del original y las versiones Core y Extended en `agent_persona`. El
-perfil usa el identificador `canal:bot`, con IDs de documento deterministas por
-versión y tipo. El digest de la versión Extended activa debe coincidir con el
-texto vigente de PostgreSQL para admitir el Core correspondiente. Modificar
-PERSONA en Agentes invalida un Core que pertenecía al texto anterior. La API
-propone un nuevo Core extractivo hasta que se revise y guarde. La propuesta
-prioriza la primera frase de identidad y las frases completas que caben.
-Cuando Chroma falla se parte únicamente de la PERSONA del bot de ese turno.
+**PERSONA** es la única pantalla de edición. PostgreSQL guarda el texto
+completo por agente y canal, vinculado al propietario de la instalación.
+Al optimizar un turno, Context Builder propone un Core a partir del texto.
+Los Core personalizados que estaban vigentes se conservan en el mismo perfil
+de PostgreSQL hasta la próxima edición del texto. La migración retira
+`agent_persona` de Chroma después de guardar los Core que conserva.
 
 Los recuerdos nuevos incluyen canal y conversación. El filtro de Chroma exige
 agente, canal y UUID de conversación antes de puntuar la similitud. Los recuerdos

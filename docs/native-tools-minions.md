@@ -50,24 +50,42 @@ validar FunctionCall y deduplicar job_id. Las aprobaciones locales no se transfi
 las mutaciones remotas deben obtener confirmación en el worker o implementar un
 protocolo firmado y transaccional. No habilitar workers que omitan este control.
 
+## Ejecución de habilidades
+
+El orquestador envía a `MinionDispatcher` los nodos de habilidades del plan.
+Esto se aplica a cualquier agente registrado, incluidas las habilidades nuevas.
+Los nodos de conversación y estado se resuelven en el coordinador. Los minions
+locales comparten un límite de cuatro ejecuciones y respetan los permisos,
+confirmaciones y límites de tiempo de cada habilidad. Las operaciones del mismo
+agente y conversación se ejecutan en serie para conservar su estado.
+
+En WhatsApp y Telegram, PostgreSQL guarda los comandos directos y las decisiones
+de habilidad del asistente. El bridge usa colas separadas para los turnos de
+conversación y las habilidades. Así un chat puede seguir enviando mensajes y
+ejecutar una habilidad distinta mientras espera una tarea. El bridge revalida la
+asignación antes de ejecutar y entrega el resultado a la conversación de origen.
+El buzón guarda el avance de cada entrega, incluidos los menús y las imágenes.
+
+Si un minion se interrumpe antes de empezar, el trabajo vuelve a estar disponible
+en la cola. Si ya empezó y se pierde la comunicación con el ejecutor, la
+recuperación informa que el resultado es incierto y evita repetir la operación.
+La autorización de Google queda vinculada al chat y la confirmación a la
+operación que estaba pendiente cuando llegó el mensaje.
+
 ## Integración y telemetría
 
-La aplicación compone native_tools y minions en app.state, con destino local y
-contratos de memoria. La API administrativa existente protege estas rutas según
-su configuración de autenticación habitual:
+La aplicación compone `native_tools` y `minions` en `app.state`, con destino local.
+La API administrativa existente protege estas rutas:
 
-- GET /api/v1/tools/contracts: inventario de esquemas, no catálogo autorizado.
-- GET /api/v1/minions: historial acotado de trabajos sin payloads.
-- GET /api/v1/minions/events?after=N: eventos ordenados y cursores de retención.
+- GET /api/v1/tools/contracts para consultar inventario de esquemas.
+- GET /api/v1/minions para consultar el historial reciente de ejecuciones.
+- GET /api/v1/minions/events?after=N para eventos y cursores de retención.
 
-La interfaz puede hacer polling y detectar huecos mediante oldest_sequence.
-No se añade aún un componente visual ni endpoints públicos de ejecución: el bucle
-LLM debe usar schemas/execute y el coordinador debe llamar submit con contexto
-fiable. No hay persistencia de trabajos: un reinicio pierde cola e historial; no se
-promete entrega exactamente una vez. Para producción distribuida quedan un broker,
-leases, persistencia, límites de salida remota y deduplicación duradera. No se han
-configurado destinos remotos ni ejecutado comandos en máquinas externas.
+La telemetría del minion conserva el nombre de la capacidad y su estado. El
+historial de telemetría se reinicia con el proceso. La cola de chat y su buzón
+se mantienen en PostgreSQL. Los transportes remotos quedan disponibles para
+herramientas nativas que tengan un destino y una política configurados.
 
-Los nombres enviados al proveedor sustituyen puntos por `__` (memory__search),
+Los nombres enviados al proveedor sustituyen puntos por `__` (`memory__search`),
 compatibles con APIs que restringen nombres de funciones. FunctionCall los
-normaliza al nombre interno; los argumentos son objetos JSON, no texto shell.
+normaliza al nombre interno. Los argumentos son objetos JSON.

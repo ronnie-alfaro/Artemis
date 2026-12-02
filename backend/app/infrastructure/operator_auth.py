@@ -4,13 +4,15 @@ from __future__ import annotations
 import asyncio
 import getpass
 import hashlib
-import os
 import secrets
 import sys
 from datetime import timedelta
+from typing import Literal
 from uuid import uuid4
 
 import asyncpg
+
+from app.infrastructure.database_config import require_database_url
 
 USERNAME = "ronnie"
 SESSION_SECONDS = 8 * 60 * 60
@@ -49,6 +51,19 @@ CREATE TABLE IF NOT EXISTS artemis_user_admin_audit (
 );
 """
 
+SIGNUP_SCHEMA = """
+ALTER TABLE artemis_pending_users ADD COLUMN IF NOT EXISTS display_name text;
+ALTER TABLE artemis_pending_users ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE artemis_pending_users ADD COLUMN IF NOT EXISTS country char(2);
+CREATE UNIQUE INDEX IF NOT EXISTS artemis_pending_users_email_unique
+    ON artemis_pending_users (email);
+CREATE TABLE IF NOT EXISTS artemis_signup_invitations (
+    code_hash bytea PRIMARY KEY CHECK (octet_length(code_hash) = 32),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    redeemed_at timestamptz,
+    redeemed_by uuid REFERENCES artemis_pending_users(id)
+);
+"""
 
 
 def password_hash(password: str, salt: bytes) -> bytes:
@@ -71,6 +86,35 @@ class OperatorAuth:
 
     async def close(self) -> None:
         await self.pool.close()
+
+    async def signup(
+        self, username: str, display_name: str, email: str, country: str, invitation: str,
+    ) -> Literal["pending", "invalid_invitation", "duplicate"]:
+        async with self.pool.acquire() as connection, connection.transaction():
+            digest = token_hash(invitation)
+            valid = await connection.fetchval("""
+                SELECT true FROM artemis_signup_invitations
+                WHERE code_hash = $1 AND redeemed_at IS NULL FOR UPDATE
+            """, digest)
+            if not valid:
+                return "invalid_invitation"
+            user_id = await connection.fetchval("""
+                INSERT INTO artemis_pending_users (username, display_name, email, country)
+                SELECT $1, $2, $3, $4
+                WHERE NOT EXISTS (SELECT 1 FROM artemis_users WHERE username = $1)
+                ON CONFLICT DO NOTHING RETURNING id
+            """, username, display_name, email, country)
+            if user_id is None:
+                return "duplicate"
+            await connection.execute("""
+                UPDATE artemis_signup_invitations SET redeemed_at = now(), redeemed_by = $2
+                WHERE code_hash = $1
+            """, digest, user_id)
+            await connection.execute("""
+                INSERT INTO artemis_user_admin_audit (actor, subject, action)
+                VALUES ('registro', $1, 'registered')
+            """, username)
+            return "pending"
 
     async def provision(self, password: str) -> None:
         salt = secrets.token_bytes(32)
@@ -127,7 +171,7 @@ class OperatorAuth:
         if len(token) != 43 or not token.isascii():
             return None
         row = await self.pool.fetchrow(
-            """SELECT u.username, u.role FROM artemis_user_sessions s
+            """SELECT u.id::text AS id, u.username, u.role FROM artemis_user_sessions s
                JOIN artemis_users u ON u.id = s.user_id
                WHERE s.token_hash = $1 AND s.expires_at > now()""", token_hash(token),
         )
@@ -141,7 +185,7 @@ class OperatorAuth:
 
 
 async def provision(password: str) -> None:
-    store = OperatorAuth(os.environ["DATABASE_URL"])
+    store = OperatorAuth(require_database_url())
     await store.start()
     try:
         await store.provision(password)

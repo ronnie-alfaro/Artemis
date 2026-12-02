@@ -36,3 +36,121 @@
 .context-token-fill.baseline { background: var(--muted); }
 .context-token-fill.saved { background: var(--accent); }
 .context-token-fill.excess { background: var(--warn); }
+
+.context-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.context-navigation button { min-height: 42px; }
+.context-navigation button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.context-dashboard .panel { margin-top: 0; }
+.context-feedback {
+  padding: 11px 14px;
+  border: 1px solid var(--home-line);
+  border-radius: 9px;
+  background: var(--home-card);
+}
+.context-feedback[role="alert"] { color: var(--warn); }
+.context-simulation {
+  display: grid;
+  grid-template-columns: minmax(240px, .72fr) minmax(0, 1.28fr);
+  align-items: start;
+  gap: 16px;
+}
+.context-dashboard :is(.context-panel, .context-result, .context-metrics) {
+  min-width: 0;
+  padding: clamp(16px, 2.4vw, 24px);
+}
+.context-dashboard :is(h2, h3, pre, code, select) { overflow-wrap: anywhere; }
+.context-dashboard .home-card-heading h2 { margin: 0; }
+.context-dashboard .home-card-heading p, .context-composer > p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.context-composer textarea { min-height: 116px; }
+.context-panel :is(.context-policy-groups, .context-simulation-fields) {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.context-scope { justify-self: start; max-width: 100%; }
+.context-policy-groups > details, .context-result-details {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--home-line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.context-dashboard summary { cursor: pointer; font-weight: 700; }
+.context-policy-groups > details[open] > summary { margin-bottom: 12px; }
+.context-fields > div {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.context-fields > div > button { justify-self: start; font-size: 12px; }
+.context-revision { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding-block: 5px; }
+
+.context-result { display: grid; gap: 16px; }
+.context-result-empty { padding: 22px 4px; color: var(--muted); }
+.context-result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.context-budget {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 127px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.context-budget > div {
+  min-width: 0;
+  padding: 9px 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--home-line);
+  border-radius: 8px;
+}
+.context-budget dt { color: var(--muted); font-size: 13px; }
+.context-budget dd { margin: 3px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.context-budget-progress { display: block; width: 100%; accent-color: var(--blue); }
+.context-result .context-metric-charts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+}
+.context-components, .context-capabilities { list-style: none; margin: 8px 0 0; padding: 0; }
+.context-components li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--home-line);
+  font-size: 13px;
+}
+.context-components li:last-child { border-bottom: 0; }
+.context-components li small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.context-components li > span { justify-self: start; }
+.context-result-details pre { max-height: 440px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-result-details > small { display: block; margin-top: 8px; }
+.context-capabilities { display: flex; flex-wrap: wrap; gap: 7px; }
+.context-capabilities li { min-width: 0; border-radius: 7px; padding: 4px 8px; background: var(--surface); }
+.context-metrics .home-metrics { margin: 0 0 14px; }
+#context-metrics > p { margin-bottom: 10px; color: var(--muted); }
+
+@media (max-width: 990px) {
+  .context-simulation { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 500px) {
+  .context-navigation button { flex: 1 1 126px; }
+  .context-components li { grid-template-columns: minmax(0, 1fr) auto; }
+  .context-components li .status-tag { grid-column: 1 / -1; }
+}

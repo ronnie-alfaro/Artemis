@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Skills } from "./Skills";
 
@@ -14,17 +14,16 @@ it.each([true, false])("shows TerraQuake only when assigned (%s)", async (assign
         available_capabilities: ["terraquake.earthquakes"],
       },
       "/api/v1/skills/presentations": { terraquake: { name: "TerraQuake", description: "Consulta sismos" } },
-      "/api/v1/skills/seerr/configuration": { last_test: "Conexión comprobada" },
     }[path];
     return new Response(JSON.stringify(data), { status: data ? 200 : 404 });
   });
   render(<Skills apiFetch={apiFetch}/>);
-  await screen.findByText("Conexión comprobada");
-  expect(apiFetch).toHaveBeenCalledWith("/api/v1/agents/whatsapp/primary/skills");
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/v1/agents/whatsapp/primary/skills"));
   if (assigned) {
     fireEvent.click(await screen.findByRole("button", { name: /TerraQuake/ }));
-    expect(screen.getByText("ACCESO · Catálogo público · sin clave de API")).toBeTruthy();
-    expect(screen.queryByLabelText(/clave de API/i)).toBeNull();
+    expect(screen.getByText("Catálogo de TerraQuake")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Consultar sismos recientes" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Consultar sismos de un periodo" })).toBeTruthy();
     expect(apiFetch).not.toHaveBeenCalledWith("/api/v1/skills/terraquake/configuration");
   } else {
     expect(screen.queryByRole("button", { name: /TerraQuake/ })).toBeNull();
