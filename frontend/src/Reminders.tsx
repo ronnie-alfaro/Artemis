@@ -4,10 +4,11 @@ import "./reminders.css";
 type Props = { apiFetch: (path: string, init?: RequestInit) => Promise<Response> };
 type ReadTool = { name: string; description: string; input_example: Record<string, unknown> };
 type Condition = { path: string; operator: string; value: unknown };
-type Trigger = { kind: "time"; at: string } | { kind: "tool"; tool_name: string; input: Record<string, unknown>; condition: Condition; interval_seconds: number };
+type Trigger = { kind: "time"; at: string } | { kind: "tool"; tool_name: string; input: Record<string, unknown>; condition: Condition; interval_seconds: number } | { kind: "job"; skill: string; job_id: string };
 type Reminder = {
   id: string; message: string; trigger: Trigger; status: string; next_check_at: string | null;
   last_checked_at: string | null; last_value: string | null; last_error: string | null;
+  scope: { channel: string } | null; action_result: string | null;
 };
 const operators = [
   ["equals", "Es igual a"], ["not_equals", "Es distinto de"], ["contains", "Contiene"],
@@ -16,8 +17,15 @@ const operators = [
   ["is_empty", "Está vacío"], ["changed", "Cambia respecto a la revisión anterior"],
 ];
 const stateLabels: Record<string, string> = {
-  active: "Activo", paused: "Pausado", firing: "Pendiente de notificación", completed: "Aviso encolado", cancelled: "Cancelado",
+  active: "Activo", paused: "Pausado", firing: "Pendiente de notificación", executing: "Ejecutando acción", completed: "Aviso encolado", cancelled: "Cancelado",
 };
+function triggerLabel(trigger: Trigger) {
+  switch (trigger.kind) {
+    case "time": return new Date(trigger.at).toLocaleString("es-ES");
+    case "tool": return `${trigger.tool_name} · cada ${trigger.interval_seconds} s`;
+    case "job": return `${trigger.skill} · ${trigger.job_id.slice(0, 8)}`;
+  }
+}
 function conditionNeedsValue(operator: string) {
   return !["exists", "not_exists", "is_empty", "changed"].includes(operator);
 }
@@ -179,7 +187,8 @@ export function Reminders({ apiFetch }: Props) {
       {loading && <p>Cargando recordatorios…</p>}{listError && <p role="alert">{listError}</p>}
       {!loading && !listError && reminders.length === 0 && <p>Todavía no hay recordatorios.</p>}
       {!listError && reminders.map(reminder => <article key={reminder.id}>
-        <div className="reminder-list-head"><strong>{stateLabels[reminder.status] ?? reminder.status}</strong><span>{reminder.trigger.kind === "time" ? new Date(reminder.trigger.at).toLocaleString("es-ES") : `${reminder.trigger.tool_name} · cada ${reminder.trigger.interval_seconds} s`}</span></div>
+        <div className="reminder-list-head"><strong>{reminder.scope && reminder.status === "completed" ? "Aviso enviado" : stateLabels[reminder.status] ?? reminder.status}</strong><span>{triggerLabel(reminder.trigger)}</span></div>
+        {reminder.action_result && <p>{reminder.action_result}</p>}
         <p className="reminder-message">{reminder.message}</p>
         {reminder.trigger.kind === "tool" && <p>{reminder.trigger.condition.path} · {operatorLabel(reminder.trigger.condition.operator)} {conditionNeedsValue(reminder.trigger.condition.operator) && JSON.stringify(reminder.trigger.condition.value)}</p>}
         {reminder.next_check_at && reminder.status === "active" && <small>Próxima revisión: {new Date(reminder.next_check_at).toLocaleString("es-ES")}</small>}

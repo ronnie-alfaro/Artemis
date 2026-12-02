@@ -6,6 +6,25 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const saved = { configured: true, enabled: true, editable: true, credential_source: "control plane", agent_name: "123", allowed_user_ids: [42] };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); });
 
+it("creates a WhatsApp channel with just the agent API key", async () => {
+  const requests: RequestInit[] = [];
+  vi.stubGlobal("fetch", vi.fn((_path, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      requests.push(init);
+      return Promise.resolve(response({ ...saved, agent_name: "primary", allowed_user_ids: [] }));
+    }
+    return Promise.resolve(response({ ...saved, configured: false, agent_name: null, allowed_user_ids: [] }));
+  }));
+  render(<ChannelConfiguration provider="whatsapp" onApplied={vi.fn()}/>);
+  fireEvent.click(await screen.findByText("Crear canal de WhatsApp"));
+  expect(screen.queryByLabelText("Nombre del agente de WhatsApp")).toBeNull();
+  expect(screen.queryByLabelText("Canal habilitado")).toBeNull();
+  fireEvent.change(screen.getByLabelText("API key del agente de WhatsApp"), { target: { value: "test-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Crear canal" }));
+  await screen.findByText("Configuración guardada y aplicada.");
+  expect(JSON.parse(String(requests[0].body))).toEqual({ token: "test-key" });
+});
+
 it("preserves a saved token when applying authorized users and clears newly entered tokens", async () => {
   const requests: RequestInit[] = [];
   vi.stubGlobal("fetch", vi.fn((_path, init?: RequestInit) => {

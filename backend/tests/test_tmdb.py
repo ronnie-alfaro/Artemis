@@ -97,3 +97,30 @@ async def test_tmdb_chat_returns_the_execution_id(monkeypatch):
         response.message.execution_id
     )
     get.assert_awaited_once_with("trending/tv/week", language="es", page=1)
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_tmdb_results_attach_ordered_posters(monkeypatch):
+    from app.domain.models import AgentRequest
+
+    client = TmdbClient("fake")
+    monkeypatch.setattr(client, "get", AsyncMock(return_value={"results": [
+        {"id": 1, "title": "Alpha", "poster_path": "/alpha.jpg", "popularity": 10},
+        {"id": 2, "title": "Beta", "poster_path": None, "popularity": 5},
+        {"id": 3, "title": "Gamma", "poster_path": "/gamma.png", "popularity": 1},
+    ]}))
+    request = AgentRequest(
+        execution_id=uuid4(), node_id="tmdb",
+        message=IncomingMessage(
+            conversation_id=uuid4(), channel=Channel(name="whatsapp"),
+            content='{"action":"search","media":"movie","query":"Example"}',
+        ),
+    )
+    result = (await TmdbAgent(client).run(request)).result
+    assert [(image.url, image.caption) for image in result.images] == [
+        ("https://image.tmdb.org/t/p/w342/alpha.jpg", "Alpha · Póster de TMDB"),
+        ("https://image.tmdb.org/t/p/w342/gamma.png", "Gamma · Póster de TMDB"),
+    ]
+    assert "Beta" in result.content
+    assert "https://www.themoviedb.org/movie/1" in result.content
+    assert "image.tmdb.org" not in result.content

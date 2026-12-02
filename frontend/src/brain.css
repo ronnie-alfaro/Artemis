@@ -98,3 +98,80 @@
   .memory-controls .memory-search > label { flex-basis: 180px; min-width: 0; }
   .memory-controls .memory-dates { max-width: 46%; margin: 0; }
 }
+
+.brain-network-panel { padding: clamp(12px, 3vw, 22px); }
+.brain-network {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(106px, auto));
+  max-width: 730px;
+  margin-inline: auto;
+  border-radius: 12px;
+  isolation: isolate;
+  background: radial-gradient(color-mix(in srgb, var(--blue) 18%, transparent) 1px, transparent 1px) center / 18px 18px;
+}
+.brain-network-branch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 8px;
+  --branch-line: var(--line);
+  --branch-direction: to bottom left;
+}
+.brain-network-branch:is(:nth-of-type(3), :nth-of-type(4)) { --branch-direction: to bottom right; }
+.brain-network-branch[data-selected="true"] { --branch-line: var(--blue); }
+.brain-network-branch::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: 50%;
+  height: 50%;
+  z-index: -1;
+  background: linear-gradient(var(--branch-direction), transparent calc(50% - 1px), var(--branch-line) 50%, transparent calc(50% + 1px));
+}
+.brain-network-branch:is(:nth-of-type(3), :nth-of-type(5))::before { inset-inline: 0 auto; }
+.brain-network-branch:nth-of-type(n+4)::before { inset-block: 0 auto; }
+.app-main-dashboard .view-stage .brain-network button,
+.brain-network button {
+  max-width: 100%;
+  min-height: 44px;
+  min-width: min(100%, 152px);
+  padding: 8px 12px;
+  text-align: center;
+  background: var(--surface);
+  border-radius: 999px;
+  box-shadow: 0 3px 12px #0001;
+}
+.brain-network button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.brain-network-hub {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  width: 84px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, var(--palette-glow), var(--palette-banner));
+  box-shadow: 0 0 0 5px var(--surface), 0 0 0 6px var(--line);
+}
+.brain-detail-heading { justify-content: space-between; margin-top: 0; }
+.brain-detail-heading h2 { font-size: 20px; }
+
+@media (max-width: 480px) {
+  .brain-network button { font-size: 13px; min-width: 0; }
+  .brain-network button .icon { width: 15px; height: 15px; }
+  .brain-network-hub { width: 64px; font-size: 13px; }
+  .brain-network-hub .icon { width: 22px; height: 22px; }
+}

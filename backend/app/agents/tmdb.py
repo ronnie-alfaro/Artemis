@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.domain.image_reply import ImageReply
 from app.domain.models import (
     Agent,
     AgentCapability,
@@ -188,12 +189,14 @@ class TmdbAgent:
 
     async def run(self, request: AgentRequest) -> AgentResponse:
         command = re.sub(r"^/?tmdb\b\s*", "", request.message.content.strip(), flags=re.I)
+        whatsapp = request.message.channel.name == "whatsapp"
+        posters: list[ImageReply] | None = [] if whatsapp else None
         try:
             query = (
                 Query.model_validate_json(command) if command.startswith("{")
                 else natural_query(command, explicit=True)
             )
-            content = await self.execute(query) if query else HELP
+            content = await self.execute(query, posters=posters) if query else HELP
         except ValidationError:
             content = "Consulta TMDB inválida. Escribe «ayuda TMDB» para ver ejemplos."
         except TmdbError as error:
@@ -201,10 +204,13 @@ class TmdbAgent:
         return AgentResponse(result=AgentResult(
             agent_name="tmdb",
             content=content,
+            images=posters or [],
             metadata={"execution_id": str(request.execution_id)},
         ))
 
-    async def execute(self, query: Query) -> str:
+    async def execute(
+        self, query: Query, *, posters: list[ImageReply] | None = None,
+    ) -> str:
         params: dict[str, str | int | float] = {"language": query.language, "page": query.page}
         kinds = ("movie", "tv") if query.media == "both" else (query.media,)
         action = query.action
@@ -212,13 +218,13 @@ class TmdbAgent:
             groups = await asyncio.gather(*(
                 self._client.get(f"trending/{kind}/{query.window}", **params) for kind in kinds
             ))
-            return render_groups("Tendencias de hoy" if query.window == "day" else
-                                 "Tendencias de la semana", kinds, groups, query.limit)
+            label = "Tendencias de hoy" if query.window == "day" else "Tendencias de la semana"
+            return render_groups(label, kinds, groups, query.limit, posters=posters)
         if action in {"discover", "keyword", "upcoming", "airing"}:
-            return await self._browse(query, kinds)
+            return await self._browse(query, kinds, posters=posters)
         if action == "search":
             items = await self._search(query, query.query, query.media, query.year)
-            return render_list("Resultados de TMDB", items, query.limit)
+            return render_list("Resultados de TMDB", items, query.limit, posters=posters)
         media = "tv" if action == "next_episode" else query.media
         if query.tmdb_id and media == "both":
             raise TmdbError("Indica si el ID de TMDB corresponde a una película o una serie.")
@@ -232,7 +238,8 @@ class TmdbAgent:
             second = dict(second)
             for item in (first, second):
                 item["overview"] = (item.get("overview") or "")[:400]
-            return render_list("Comparación · nota y votos de TMDB", [first, second], 2)
+            return render_list("Comparación · nota y votos de TMDB", [first, second], 2,
+                               posters=posters)
         kind, tmdb_id = first["media_type"], first["id"]
         if action in {"recommendations", "similar"}:
             result = await self._client.get(f"{kind}/{tmdb_id}/{action}", **params)
@@ -241,9 +248,9 @@ class TmdbAgent:
                 result = await self._client.get(f"{kind}/{tmdb_id}/similar", **params)
                 label = "Similares a"
             return render_list(f"{label} {title_of(first)}", typed_results(result, kind),
-                               query.limit)
+                               query.limit, posters=posters)
         if action == "next_episode":
-            return render_episode(first)
+            return render_episode(first, posters=posters)
         if action == "providers":
             if not query.region:
                 raise TmdbError("Indica el país para consultar dónde verlo, por ejemplo «en CR».")
@@ -258,10 +265,11 @@ class TmdbAgent:
             ]
             return "\n".join([
                 f"{title_of(first)} · {country}", *(lines or ["Sin datos de disponibilidad."]),
+                *poster_lines(first, posters),
                 availability.get("link", tmdb_link(first)),
                 "Datos de TMDB y JustWatch.",
             ])
-        return render_list("Ficha de TMDB", [first], 1)
+        return render_list("Ficha de TMDB", [first], 1, posters=posters)
 
     async def _search(
         self, query: Query, title: str, media: Media, year: int | None,
@@ -311,7 +319,9 @@ class TmdbAgent:
         details = await self._client.get(f"{media}/{tmdb_id}", language=query.language)
         return {**details, "media_type": media}
 
-    async def _browse(self, query: Query, kinds: tuple[str, ...]) -> str:
+    async def _browse(
+        self, query: Query, kinds: tuple[str, ...], *, posters: list[ImageReply] | None = None,
+    ) -> str:
         params: dict[str, str | int | float] = {
             "language": query.language, "page": query.page,
             "include_adult": "false",
@@ -394,7 +404,7 @@ class TmdbAgent:
             filters.append(f"Fechas de películas · {query.region.upper()}")
         return render_groups(
             " · ".join([label, *(value for value in filters if value)]),
-            tuple(tasks), groups, query.limit,
+            tuple(tasks), groups, query.limit, posters=posters,
         )
 
     async def _keyword(self, keyword: str | int) -> tuple[int, str]:
@@ -466,7 +476,22 @@ def image_url(path: str | None, size: str = "w342") -> str | None:
     return None
 
 
-def render_item(item: dict[str, Any], *, full: bool) -> str:
+def poster_lines(item: dict[str, Any], posters: list[ImageReply] | None) -> list[str]:
+    url = image_url(item.get("poster_path"))
+    if url is None:
+        return []
+    if posters is None or url.endswith(".webp"):
+        return [f"Póster · {url}"]
+    date = item.get("release_date") or item.get("first_air_date") or ""
+    title = display_title(item)
+    caption = f"{title} ({date[:4]})" if date else title
+    posters.append(ImageReply(url=url, caption=f"{caption[:960]} · Póster de TMDB"))
+    return []
+
+
+def render_item(
+    item: dict[str, Any], *, full: bool, posters: list[ImageReply] | None = None,
+) -> str:
     kind = "Película" if item["media_type"] == "movie" else "Serie"
     released = item.get("release_date") or item.get("first_air_date")
     summary = [display_title(item), kind, f"TMDB {item['id']}"]
@@ -487,26 +512,28 @@ def render_item(item: dict[str, Any], *, full: bool) -> str:
     if item.get("overview"):
         overview = str(item["overview"])
         lines.append(overview if full else overview[:230] + ("…" if len(overview) > 230 else ""))
-    poster = image_url(item.get("poster_path"))
-    if poster:
-        lines.append(f"Póster · {poster}")
+    lines.extend(poster_lines(item, posters))
     lines.append(tmdb_link(item))
     return "\n".join(lines)
 
 
-def render_list(label: str, items: list[dict[str, Any]], limit: int) -> str:
-    rows = [render_item(item, full=len(items) <= 2) for item in items[:limit]]
+def render_list(
+    label: str, items: list[dict[str, Any]], limit: int, *, posters: list[ImageReply] | None = None,
+) -> str:
+    rows = [render_item(item, full=len(items) <= 2, posters=posters) for item in items[:limit]]
     return "\n\n".join([label, *(rows or ["Sin resultados."]), "Datos e imágenes de TMDB."])
 
 
 def render_groups(
     label: str, kinds: tuple[str, ...], groups: list[dict[str, Any]], limit: int,
+    *, posters: list[ImageReply] | None = None,
 ) -> str:
     sections = []
     for kind, group in zip(kinds, groups, strict=True):
         heading = "Películas" if kind == "movie" else "Series"
         items = typed_results(group, kind)
-        sections.extend([heading, *(render_item(item, full=False) for item in items[:limit])])
+        sections.append(heading)
+        sections.extend(render_item(item, full=False, posters=posters) for item in items[:limit])
         if not items:
             sections.append("Sin resultados.")
         if group.get("page", 1) < group.get("total_pages", 1):
@@ -514,7 +541,9 @@ def render_groups(
     return "\n\n".join([label, *sections, "Datos e imágenes de TMDB."])
 
 
-def render_episode(item: dict[str, Any]) -> str:
+def render_episode(
+    item: dict[str, Any], *, posters: list[ImageReply] | None = None,
+) -> str:
     lines = [display_title(item)]
     for field, label in (("next_episode_to_air", "Próximo"), ("last_episode_to_air", "Último")):
         episode = item.get(field)
@@ -531,7 +560,5 @@ def render_episode(item: dict[str, Any]) -> str:
             lines.append("TMDB no registra un próximo episodio anunciado.")
     if item.get("status"):
         lines.append(f"Estado en TMDB · {item['status']}")
-    poster = image_url(item.get("poster_path"))
-    if poster:
-        lines.append(f"Póster · {poster}")
+    lines.extend(poster_lines(item, posters))
     return "\n".join([*lines, tmdb_link(item), "Datos e imágenes de TMDB."])

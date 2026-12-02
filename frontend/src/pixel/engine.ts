@@ -1,6 +1,6 @@
 import { ARCHERY, CELL, makeDeerSheet, makeSpriteSheet, POSES } from "./sprites";
+import { motionProfiles, type PersonaMotion } from "./persona-motion";
 
-const artemisSpeed = 112;
 const firstShot = .7;
 const shotInterval = 2.1;
 const drawTime = .26;
@@ -16,7 +16,10 @@ function drawFrame(context: CanvasRenderingContext2D, atlas: HTMLCanvasElement, 
   context.restore();
 }
 
-export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement, arrow: HTMLElement, host: HTMLElement, reduced: boolean) {
+export function mountArtemis(
+  canvas: HTMLCanvasElement, deer: HTMLCanvasElement, arrow: HTMLElement, host: HTMLElement,
+  reduced: boolean, motionProfile: PersonaMotion, reactToSave: boolean,
+) {
   if (typeof ResizeObserver === "undefined") return;
   const ctx = canvas.getContext("2d");
   const deerCtx = deer.getContext("2d");
@@ -29,6 +32,10 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
   const artemisFrames = atlas;
   const deerFrames = deerAtlas;
   const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const profile = motionProfiles[motionProfile];
+  const archery = profile.pose === "archery";
+  deer.hidden = !archery;
+  arrow.hidden = true;
   let width = 0;
   let size = 0;
   let direction: 1 | -1 = 1;
@@ -39,13 +46,14 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
   let lastDeerFrame = -1;
   let lastDirection = 0;
   let nextShot = firstShot;
+  let reactionTime = reactToSave ? .85 : 0;
   let flight: { x: number; y: number; age: number } | undefined;
 
   function position(distance: number) {
     return direction === 1 ? distance - size : width - distance;
   }
 
-  function draw(frame: number, deerFrame: number, x: number, deerX: number, face: number) {
+  function draw(frame: number, deerFrame: number, x: number, deerX: number, face: number, lift = 0) {
     if (frame !== lastFrame || face !== lastDirection) {
       drawFrame(artemisContext, artemisFrames, frame, face);
       lastFrame = frame;
@@ -55,15 +63,15 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
       lastDeerFrame = deerFrame;
     }
     lastDirection = face;
-    canvas.style.transform = `translateX(${Math.round(x)}px)`;
+    canvas.style.transform = `translate(${Math.round(x)}px, ${-Math.round(lift)}px)`;
     deer.style.transform = `translateX(${Math.round(deerX)}px)`;
   }
 
   function drawChase() {
-    const distance = artemisSpeed * elapsed;
+    const distance = profile.speed * elapsed;
     const x = position(distance);
     const deerDistance = distance + size * .85 + 19 * elapsed + 8 * Math.sin(elapsed * 1.6);
-    const stride = Math.floor(elapsed * 12) % 4;
+    const stride = Math.floor(elapsed * profile.cadence) % 4;
     const bob = stride % 2;
     const handX = x + size * (direction === 1 ? 21 / CELL : 3 / CELL);
     if (elapsed >= nextShot) {
@@ -77,6 +85,29 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
     const releasing = nextShot - elapsed >= shotInterval - .14;
     const frame = aiming ? ARCHERY.draw + stride : releasing ? ARCHERY.release + stride : POSES.run + stride;
     draw(frame, 1 + Math.floor(deerDistance / 7) % 4, x, position(deerDistance), direction);
+  }
+
+  function pauseStart() {
+    return (width + size) * .5 / profile.speed;
+  }
+
+  function drawPersona() {
+    const pausedFor = Math.min(profile.pause, Math.max(0, elapsed - pauseStart()));
+    const walkingTime = elapsed - pausedFor;
+    const stride = Math.floor(walkingTime * profile.cadence) % 4;
+    const resting = pausedFor > 0 && pausedFor < profile.pause;
+    const gesture = profile.pose === "wave" ? POSES.wave + Math.floor(elapsed * 8) % 2 : POSES.idle;
+    const jumpProgress = (elapsed % 1.45 - 1.12) / .33;
+    const jump = profile.pose === "jump" && jumpProgress > 0;
+    draw(resting ? gesture : jump ? POSES.jump : POSES.run + stride, 0,
+      position(walkingTime * profile.speed), 0, direction, jump ? size * .24 * Math.sin(jumpProgress * Math.PI) : 0);
+  }
+
+  function drawReaction() {
+    const frame = profile.pose === "idle" ? POSES.idle
+      : profile.pose === "jump" ? POSES.jump : POSES.wave + Math.floor(reactionTime * 8) % 2;
+    const lift = profile.pose === "jump" ? size * .24 * Math.sin(reactionTime / .85 * Math.PI) : 0;
+    draw(frame, 0, Math.max(0, width - size), Math.max(0, width - 2 * size), -1, lift);
   }
 
   function drawArrow(dt: number) {
@@ -103,14 +134,23 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
       const remainder = delta % interval;
       const dt = Math.min((delta - remainder) / 1000, .075);
       previous = now - remainder;
-      elapsed += dt;
-      if (artemisSpeed * elapsed >= width + size && !flight) {
-        direction = direction === 1 ? -1 : 1;
-        elapsed = 0;
-        nextShot = firstShot;
+      if (reactionTime > 0) {
+        reactionTime = Math.max(0, reactionTime - dt);
+        drawReaction();
+      } else {
+        elapsed += dt;
+        if (profile.speed * (elapsed - profile.pause) >= width + size && !flight) {
+          direction = direction === 1 ? -1 : 1;
+          elapsed = 0;
+          nextShot = firstShot;
+        }
+        if (archery) {
+          drawChase();
+          drawArrow(dt);
+        } else {
+          drawPersona();
+        }
       }
-      drawChase();
-      drawArrow(dt);
     }
     request = requestAnimationFrame(step);
   }
@@ -120,13 +160,16 @@ export function mountArtemis(canvas: HTMLCanvasElement, deer: HTMLCanvasElement,
     previous = 0;
     if (reduced || motion?.matches || width < size * 2) {
       elapsed = 0;
+      reactionTime = 0;
       nextShot = firstShot;
       flight = undefined;
       arrow.hidden = true;
       const x = Math.max(0, width - size);
       draw(POSES.idle, 0, x, Math.max(0, x - size), -1);
     } else if (!document.hidden) {
-      drawChase();
+      if (reactionTime > 0) drawReaction();
+      else if (archery) drawChase();
+      else drawPersona();
       request = requestAnimationFrame(step);
     }
   }

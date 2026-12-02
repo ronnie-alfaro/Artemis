@@ -13,7 +13,7 @@ it("loads both connections without filling secret fields and preserves stored se
   const apiFetch = vi.fn().mockResolvedValue({ ok: true, json: async () => configured });
   render(<UsenetConfiguration apiFetch={apiFetch}/>);
   await waitFor(() => expect(screen.getByLabelText("URL de NZBPlanet")).toHaveProperty("value", configured.provider_url));
-  expect(screen.getByLabelText("Clave de API de NZBPlanet")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("Clave de acceso de NZBPlanet")).toHaveProperty("value", "");
   expect(screen.getByLabelText("Contraseña de NZBGet")).toHaveProperty("value", "");
   fireEvent.change(screen.getByLabelText("Usuario de NZBGet"), { target: { value: "new-user" } });
   expect(screen.getByRole("button", { name: "Probar conexiones" })).toHaveProperty("disabled", true);
@@ -38,7 +38,7 @@ it("requires both secrets on first save and displays each connection's test resu
   fireEvent.change(screen.getByLabelText("URL de NZBPlanet"), { target: { value: configured.provider_url } });
   fireEvent.change(screen.getByLabelText("Usuario de NZBGet"), { target: { value: "operator" } });
   expect(screen.getByRole("button", { name: "Guardar conexiones" })).toHaveProperty("disabled", true);
-  fireEvent.change(screen.getByLabelText("Clave de API de NZBPlanet"), { target: { value: "provider-secret" } });
+  fireEvent.change(screen.getByLabelText("Clave de acceso de NZBPlanet"), { target: { value: "provider-secret" } });
   fireEvent.change(screen.getByLabelText("Contraseña de NZBGet"), { target: { value: "download-secret" } });
   fireEvent.click(screen.getByRole("button", { name: "Guardar conexiones" }));
   await screen.findByText("Conexiones guardadas.");

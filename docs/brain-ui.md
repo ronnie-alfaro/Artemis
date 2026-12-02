@@ -3,7 +3,7 @@ Cerebro
 
 El panel `#/cerebro` ofrece tres vistas de consulta:
 
-- Memoria: colecciones `agent_persona`, `agent_memory` y `agent_relations`, con filtro exacto por agente y páginas de 20 documentos. Cada ficha muestra texto, ID, metadatos y un gráfico de los componentes del embedding; sus valores completos se pueden desplegar. El gráfico representa dimensiones, no una proyección de similitud entre documentos.
+- Memoria: colecciones `agent_memory` y `agent_relations`, con filtro exacto por agente y páginas de 20 documentos. Cada ficha muestra texto, ID, metadatos y un gráfico de los componentes del embedding; sus valores completos se pueden desplegar. El gráfico representa dimensiones, no una proyección de similitud entre documentos.
 - Herramientas nativas: inventario administrativo de contratos y parámetros JSON Schema. La activación sigue en Habilidades/Agentes; el inventario no garantiza disponibilidad para un agente concreto.
 - Minions: ID, nombre, mitología, estado, tarea y destino. Consulta cada 10 segundos; el historial se pierde al reiniciar el servidor.
 

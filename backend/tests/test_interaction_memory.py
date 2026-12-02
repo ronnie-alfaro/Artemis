@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from test_memory import Encoder
 
 from app.application.interaction_memory import InteractionMemory
@@ -70,3 +71,98 @@ def test_legacy_memory_is_outside_the_active_collection(tmp_path):
     legacy.add(ids=["old"], documents=["Transcripción anterior"], embeddings=[[1.0, 0.0]])
     assert memory.browse("agent_memory")["total"] == 0
     assert legacy.count() == 1
+
+
+def test_automatic_memories_keep_corrections_and_isolate_participants(tmp_path):
+    from datetime import timedelta
+
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    memory = MemoryManager(str(tmp_path), encoder=Encoder())
+    recorder = InteractionMemory(memory)
+    intro = message("Me llamo Ronnie. No me digas jefe y prefiero respuestas breves.")
+    intro.channel.allowed_capabilities = [MEMORY_CAPABILITY]
+    correction = intro.model_copy(update={
+        "id": uuid4(), "content": "Mejor dime Ron.",
+        "received_at": intro.received_at + timedelta(seconds=1),
+    })
+    recorder.enqueue(correction)
+    recorder.flush()
+    recorder.enqueue(intro)
+    recorder.enqueue(intro.model_copy(update={
+        "id": uuid4(), "content": "Así, con un resumen y tres opciones, quedó perfecto.",
+    }))
+    recorder.flush()
+
+    scope = ("alice", "whatsapp", str(intro.conversation_id))
+    profile = memory.profile_memories(*scope)
+    assert len(profile) == 3
+    assert any("«Ron»" in note for note in profile)
+    assert any("jefe" in note for note in profile)
+    assert any("breves" in note for note in profile)
+    assert memory.profile_memories("alice", "telegram", scope[2]) == []
+    assert memory.profile_memories("alice", "whatsapp", str(uuid4())) == []
+    assert any(
+        item["metadata"].get("origin") == "automatic" and "tres opciones" in item["text"]
+        for item in memory.recent_memories()
+    )
+
+
+def test_agent_proposal_requires_the_users_exact_words_and_assigned_memory(tmp_path):
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    memory = MemoryManager(str(tmp_path), encoder=Encoder())
+    recorder = InteractionMemory(memory)
+    detail = "El proyecto principal se llama Halcón."
+    turn = message(detail)
+    assert not recorder.propose(turn, detail)
+    turn.channel.allowed_capabilities = [MEMORY_CAPABILITY]
+    assert not recorder.propose(turn, "El proyecto principal se llama otro.")
+    assert recorder.propose(turn, detail)
+    assert recorder.propose(turn.model_copy(update={"id": uuid4()}), detail)
+    recorder.flush()
+    assert len(memory.recent_memories()) == 1
+
+
+@pytest.mark.asyncio
+async def test_bridge_routes_agent_proposal_to_memory_without_manual_approval(tmp_path):
+    import json
+    from unittest.mock import AsyncMock
+
+    from app.application.rust_bridge import RustBridge
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    memory = MemoryManager(str(tmp_path), encoder=Encoder())
+    runtime = SimpleNamespace(
+        status=lambda: SimpleNamespace(agent_name="alice"),
+        capabilities=AsyncMock(return_value=[MEMORY_CAPABILITY]),
+        recipient_for_conversation=AsyncMock(return_value="participant"),
+    )
+    store = SimpleNamespace(checkpoint=AsyncMock())
+    handler = AsyncMock()
+    bridge = RustBridge(
+        store, "http://test", {"whatsapp": SimpleNamespace(runtime=runtime)}, handler, lambda: [],
+    )
+    bridge.interaction_memory = InteractionMemory(memory)
+    quote = "El proyecto principal se llama Halcón."
+    turn = {
+        "id": uuid4(), "conversation": uuid4(), "channel": "whatsapp", "bot": "alice",
+        "decision": json.dumps({
+            "capability": MEMORY_CAPABILITY, "command": f"recordar automáticamente {quote}",
+        }),
+    }
+    observations = []
+    payload = {"text": quote, "image_context": "", "skills": [{"capability": MEMORY_CAPABILITY}]}
+    try:
+        await bridge._skill(turn, payload, observations)
+        assert observations == [{"capability": MEMORY_CAPABILITY, "result": "Recuerdo en cola."}]
+        # Resume from the same shape persisted by the bridge between model decisions.
+        observations = json.loads(json.dumps(observations))
+        await bridge._skill(turn, payload, observations)
+    finally:
+        await bridge.client.aclose()
+    bridge.interaction_memory.flush()
+    assert observations[-1]["result"] == "No se añadió un recuerdo automático."
+    assert store.checkpoint.await_count == 2
+    assert quote in memory.recent_memories()[0]["text"]
+    handler.assert_not_awaited()

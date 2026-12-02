@@ -34,6 +34,8 @@ def test_antigravity_routes_and_queue(tmp_path, monkeypatch):
 async def test_worker_writes_source_and_returns_answer(tmp_path, monkeypatch):
     scripts = Path(__file__).resolve().parents[2] / "scripts"
     monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.delenv("ARTEMIS_ANTIGRAVITY_CLI", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
     # Load a private copy: the worker configures its queue module on import.
     spec = importlib.util.spec_from_file_location(
         "antigravity_test_worker", scripts / "antigravity_worker.py"
@@ -51,7 +53,6 @@ async def test_worker_writes_source_and_returns_answer(tmp_path, monkeypatch):
             'print("Tarea terminada")\n'
         )
         cli.chmod(0o755)
-        monkeypatch.setattr(module, "CLI", str(cli))
         monkeypatch.setenv("ARTEMIS_CODEX_CLI", str(cli))
         monkeypatch.setattr(module, "STATE", tmp_path)
         monkeypatch.setattr(module, "SOURCE", source)

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
+import "./overview.css";
 
-export type IconName = "brain" | "home" | "agents" | "skills" | "tools" | "channels" | "settings" | "search" | "arrow" | "clock" | "bolt" | "check" | "moon" | "sun" | "close" | "menu" | "bell" | "webhook";
+export type IconName = "brain" | "home" | "agents" | "edit" | "skills" | "tools" | "channels" | "settings" | "search" | "arrow" | "clock" | "bolt" | "check" | "moon" | "sun" | "close" | "menu" | "bell" | "webhook";
 const paths: Record<IconName, ReactNode> = {
   brain: <><path d="M12 5c-3-5-8-1-7 3-4 1-3 7 0 8-1 5 5 7 7 3V5Zm0 0c3-5 8-1 7 3 4 1 3 7 0 8 1 5-5 7-7 3M5 8l3 2M5 16l3-2m11-6-3 2m3 6-3-2"/></>,
   home: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
   agents: <><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2M19 4l2 2M3 4l2 2"/></>,
+  edit: <path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0-4-4L5 15l-1 5Z"/>,
   skills: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z M4 7.5l8 5 8-5M12 12.5V21"/></>,
   tools: <><path d="M14 6a5 5 0 0 0-6 6L3 17a3 3 0 0 0 4 4l6-6a5 5 0 0 0 6-6l-4 3-3-3 2-3Z"/></>,
   channels: <><path d="M4 5h16v12H9l-5 4V5Z M8 9h8M8 13h5"/></>,
@@ -24,8 +26,19 @@ const paths: Record<IconName, ReactNode> = {
 export function Icon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {
   return <svg aria-hidden="true" className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
-export function PageHeader({ eyebrow, title, description }: { eyebrow: string; title: string; description?: string }) {
-  return <header className="page-heading"><p className="eyebrow"><span/>{eyebrow}</p><div className="head"><h1>{title}</h1></div>{description && <p className="page-description">{description}</p>}</header>;
+export function PageHeader({ title, description, image, children }: {
+  title: string;
+  description?: string;
+  image?: ReactNode;
+  children?: ReactNode;
+}) {
+  return <header className="home-banner">
+    <div className="home-banner-copy">
+      <div className="home-title">{image}<h1>{title}</h1></div>
+      {description && <p>{description}</p>}
+    </div>
+    {children && <div className="home-banner-actions">{children}</div>}
+  </header>;
 }
 export function List({ rows }: { rows: string[][] }) {
   return <section className="panel list">{rows.map(([title, description, status]) => <article key={title}><div className="list-mark"><Icon name="agents"/></div><div className="list-copy"><h3>{title}</h3><p>{description}</p></div><span className="status-tag">{status}</span></article>)}</section>;

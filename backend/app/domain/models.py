@@ -6,6 +6,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.image_reply import ImageReply
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -55,8 +57,10 @@ class Channel(BaseModel):
     version: str = "v1"
     allowed_capabilities: list[str] = Field(default_factory=list)
     assistant_greeting: str | None = Field(default=None, max_length=1024)
+    assistant_persona_core: str | None = Field(default=None, max_length=2000)
     assistant_persona: str | None = Field(default=None, max_length=8000)
     natural_conversation: bool = False
+    confirm_memory_changes: bool = True
     agent_name: str | None = None
 
 
@@ -75,6 +79,7 @@ class IncomingMessage(BaseModel):
     content: str = Field(min_length=1, max_length=20_000)
     required_capabilities: list[str] = Field(default_factory=list)
     received_at: datetime = Field(default_factory=utcnow)
+    provider_message_id: str | None = None
 
 
 class ReactionOption(BaseModel):
@@ -84,6 +89,7 @@ class ReactionOption(BaseModel):
 
 
 class OutgoingMessage(BaseModel):
+    images: list[ImageReply] = Field(default_factory=list)
     deferred: bool = False
     reaction_options: list[ReactionOption] = Field(default_factory=list, max_length=10)
     conversation_id: UUID
@@ -116,6 +122,7 @@ class AgentRequest(BaseModel):
 
 
 class AgentResult(BaseModel):
+    images: list[ImageReply] = Field(default_factory=list)
     reaction_options: list[ReactionOption] = Field(default_factory=list, max_length=10)
     agent_name: str
     content: str

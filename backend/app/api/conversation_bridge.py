@@ -37,7 +37,11 @@ def bridge_for(request: Request) -> RustBridge:
     return bridge
 
 
-def current_bot(bridge: RustBridge, channel: Channel) -> str:
+def current_bot(bridge: RustBridge, channel: Channel, bot: str | None = None) -> str:
+    if bot is not None:
+        if bridge.runtime_for and bridge.runtime_for(channel, bot):
+            return bot
+        raise HTTPException(404, "Este bot no está conectado al canal.")
     connection = bridge.controllers[channel].connection
     if connection is None:
         raise HTTPException(404, "Este canal no tiene un bot configurado.")
@@ -104,9 +108,11 @@ async def probe(request: Request, provider: ProviderId) -> dict[str, bool]:
 
 
 @router.get("/routing/{channel}")
-async def get_routing(request: Request, channel: Channel) -> dict[str, str | list[str] | None]:
+async def get_routing(
+    request: Request, channel: Channel, bot: str | None = None,
+) -> dict[str, str | list[str] | None]:
     bridge = bridge_for(request)
-    bot = current_bot(bridge, channel)
+    bot = current_bot(bridge, channel, bot)
     return {
         "providers": await bridge.store.providers(channel, bot),
         "last_provider": await bridge.store.last_provider(channel, bot),
@@ -114,9 +120,11 @@ async def get_routing(request: Request, channel: Channel) -> dict[str, str | lis
 
 
 @router.put("/routing/{channel}")
-async def set_routing(request: Request, channel: Channel, value: Routing) -> Routing:
+async def set_routing(
+    request: Request, channel: Channel, value: Routing, bot: str | None = None,
+) -> Routing:
     bridge = bridge_for(request)
-    bot = current_bot(bridge, channel)
+    bot = current_bot(bridge, channel, bot)
     if len(set(value.providers)) != len(value.providers):
         raise HTTPException(422, "Cada proveedor debe aparecer una sola vez.")
     if set(value.providers) - (await bridge.store.catalog()).keys():

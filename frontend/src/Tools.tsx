@@ -31,7 +31,7 @@ export function Tools({ apiFetch, activeTool, onSelectTool, allowWebhooks = true
   const selectedTool = activeTool ?? localTool;
   const selectTool = (tool: ToolId) => { setLocalTool(tool); onSelectTool?.(tool); };
   return <>
-    <PageHeader eyebrow="PIEZAS QUE TRABAJAN JUNTAS" title="Herramientas" description="Recibe eventos, envía avisos y deja que el tiempo haga su parte."/>
+    <PageHeader title="Herramientas" description="Configura avisos, recordatorios y entregas de Artemis."/>
     <section className="panel tools-inventory" aria-label="Herramientas disponibles">
       <button aria-label="Notificaciones" className={selectedTool === "notifications" ? "tool-selected" : ""} aria-pressed={selectedTool === "notifications"} onClick={() => selectTool("notifications")}><span className="tool-card-icon mint"><Icon name="bell"/></span><span className="tool-card-kind">SALIDA</span><strong>Notificaciones</strong><small>Envía avisos desde habilidades, webhooks o directamente</small></button>
       {allowWebhooks && <button aria-label="Webhooks" className={selectedTool === "webhooks" ? "tool-selected" : ""} aria-pressed={selectedTool === "webhooks"} onClick={() => selectTool("webhooks")}><span className="tool-card-icon violet"><Icon name="webhook"/></span><span className="tool-card-kind">ENTRADA</span><strong>Webhooks</strong><small>Recibe eventos y reutiliza Notificaciones para enviar avisos</small></button>}

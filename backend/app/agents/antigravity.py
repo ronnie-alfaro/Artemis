@@ -24,7 +24,10 @@ class AntigravityAgent:
         capabilities=[
             AgentCapability(
                 name="antigravity.assistant",
-                description="Preguntas y desarrollo de herramientas con Antigravity",
+                description=(
+                    "Delega tareas a Antigravity para revisar y editar archivos del proyecto, "
+                    "incluidas configuraciones de Docker Compose, y ejecutar comprobaciones."
+                ),
                 help_text=(
                     "Antigravity: escribe ‘utiliza antigravity’ y después tu petición. "
                     "Puede buscar, ejecutar comandos y editar archivos del proyecto real. "

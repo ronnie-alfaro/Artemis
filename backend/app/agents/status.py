@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.models import (
     Agent,
     AgentCapability,
@@ -11,7 +12,7 @@ from app.domain.models import (
     ReactionOption,
     RiskLevel,
 )
-from app.domain.skills import DEFAULT_PRESENTATIONS, help_target
+from app.domain.skills import DEFAULT_PRESENTATIONS, GOOGLE_CAPABILITY, USGS_CAPABILITY, help_target
 
 
 class StatusAgent:
@@ -40,7 +41,9 @@ class StatusAgent:
         greeting = (
             request.message.channel.assistant_greeting or "Hola, soy tu asistente de WhatsApp."
         )
-        capabilities = set(request.message.channel.allowed_capabilities) or set(self._skill_help)
+        capabilities = set(request.message.channel.allowed_capabilities) or (
+            set(self._skill_help) - {CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY}
+        )
         target = help_target(request.message.content)
         visible = [key for key in sorted(capabilities) if key in self._skill_help]
         reaction_options: list[ReactionOption] = []

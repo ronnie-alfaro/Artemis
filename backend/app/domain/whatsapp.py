@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 
 class WhatsAppMessageType(StrEnum):
@@ -97,9 +99,29 @@ DEFAULT_PERSONA = (
 class WhatsAppAgentProfile(BaseModel):
     agent_name: str
     greeting: str = Field(default=DEFAULT_WHATSAPP_GREETING, min_length=1, max_length=1024)
-    persona: str = Field(default=DEFAULT_PERSONA, min_length=1, max_length=8000)
 
 
 class WhatsAppAgentProfileUpdate(BaseModel):
     greeting: str | None = Field(default=None, min_length=1, max_length=1024)
-    persona: str | None = Field(default=None, min_length=1, max_length=8000)
+    model_config = ConfigDict(extra="forbid")
+
+
+@dataclass(frozen=True)
+class PersonaProfile:
+    persona: str = DEFAULT_PERSONA
+    core: str | None = None
+    display_name: str | None = None
+    confirm_memory_changes: bool = True
+
+
+class PersonaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    persona: str = Field(min_length=1, max_length=8000)
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
+                                                    max_length=64)] | None = None
+    confirm_memory_changes: bool | None = None
+
+
+class AgentPersona(PersonaUpdate):
+    agent_name: str
+    confirm_memory_changes: bool = True

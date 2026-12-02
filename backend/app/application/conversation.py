@@ -6,12 +6,14 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from app.application.antigravity import AntigravityQueue
+from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
+from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
 from app.domain.models import (
@@ -24,6 +26,7 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
+from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
 
@@ -97,17 +100,17 @@ class ConversationAgent:
         try:
             if (self.bridge_store and self.bridge_enabled and message.channel.agent_name
                     and await self.bridge_enabled()):
+                skills = await self.catalog_for(message, message.channel.allowed_capabilities)
                 await self.bridge_store.enqueue(
                     message.id, message.channel.name, message.channel.agent_name,
                     message.conversation_id, {
                         "text": message.content,
+                        "received_at": message.received_at.isoformat(),
                         "image_context": message.image_context,
+                        "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
                         "greeting": message.channel.assistant_greeting or "",
-                        "skills": await self.catalog_for(message, [
-                            c for c in message.channel.allowed_capabilities
-                            if c not in {"codex.assistant", "antigravity.assistant"}
-                        ]),
+                        "skills": skills,
                         "approval_ids": [
                             str(item.id) for item in
                             self.approvals.pending_for_conversation(message.conversation_id)
@@ -164,9 +167,11 @@ class ConversationSkillWorker:
         channel_for: Callable[[str], Any],
         handle: Callable[[IncomingMessage], Awaitable[ChatResponse]],
         approvals: ApprovalStore,
+        runtime_for: Callable[[str, str | None], WhatsAppAgentRuntime | None] | None = None,
     ) -> None:
         self.queue, self.channel_for, self.handle = queue, channel_for, handle
         self.approvals = approvals
+        self.runtime_for = runtime_for
         self.task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -181,76 +186,97 @@ class ConversationSkillWorker:
                 pass
 
     async def run_once(self) -> None:
-        for job in reversed(self.queue.recent(1000)):
-            if job.mode != "assistant" or job.status != "waiting_skill":
-                continue
-            controller = self.channel_for(job.channel)
-            runtime = controller.runtime if controller else None
-            if (
-                runtime is None
-                or runtime.status().agent_name != job.agent_name
-                or await runtime.recipient_for_conversation(job.conversation_id) is None
-            ):
-                job.status, job.answer = (
-                    "failed",
-                    "La conversación o su bot ya no están disponibles.",
-                )
-                self.queue.save(job)
-                continue
-            allowed = await runtime.capabilities()
-            capability = job.decision.get("capability", "")
-            command = job.decision.get("command", "").strip()
-            if capability not in allowed or capability not in {
-                skill["capability"] for skill in job.skills
-            }:
-                result = "Esa habilidad ya no está asignada al bot. No se ejecutó ninguna acción."
-            elif len(job.observations) >= 4:
-                result = (
-                    "Se alcanzó el límite de acciones de esta petición. Pide al usuario concretar."
-                )
-            elif not command or len(command) > 20000:
-                result = "La habilidad necesita una petición válida. Pide al usuario más detalles."
-            elif capability == CURIOSITY_CAPABILITY and not catalog_has_query(job.skills, command):
-                result = "Esa consulta no estaba disponible al recibir el mensaje."
-            elif _COMMAND_CONFIRM.match(command) and not (
-                _CONFIRM.fullmatch(job.prompt.strip())
-                and any(
-                    str(approval.id) in job.approval_ids
-                    for approval in self.approvals.pending_for_conversation(
-                        job.conversation_id,
-                        agent_name=capability.split(".")[0],
-                    )
-                )
-            ):
-                result = "La operación requiere confirmación del usuario. Pídesela sin ejecutarla."
-            else:
-                response = await self.handle(
-                    IncomingMessage(
-                        id=uuid5(NAMESPACE_URL, f"{job.id}:skill:{len(job.observations)}"),
-                        conversation_id=job.conversation_id,
-                        channel=Channel(name=job.channel, agent_name=job.agent_name,
-                                        allowed_capabilities=allowed),
-                        content=command,
-                        image_context=("[Imagen temporal " + job.prompt.split(
-                            "[Imagen temporal ", 1)[1]
-                            if "[Imagen temporal " in job.prompt else ""),
-                        ephemeral_image_context="[Imagen temporal " in job.prompt,
-                        required_capabilities=[capability],
-                    )
-                )
-                result = response.message.content
-            if capability == CURIOSITY_CAPABILITY:
-                job.decision = {}
-                job.answer = result
-                job.status = "completed"
-                self.queue.save(job)
-                continue
-            job.observations.append(
-                {"capability": capability, "command": command, "result": result[:12000]}
+        ready = [
+            job for job in reversed(self.queue.recent(1000))
+            if job.mode == "assistant" and job.status == "waiting_skill"
+        ]
+        unique: dict[tuple[str, UUID, str], AntigravityJob] = {}
+        for job in ready:
+            key = (job.channel, job.conversation_id, job.decision.get("capability", ""))
+            unique.setdefault(key, job)
+            if len(unique) == 4:
+                break
+        await asyncio.gather(*(self._run_job(job) for job in unique.values()))
+
+    async def _run_job(self, job: AntigravityJob) -> None:
+        controller = self.channel_for(job.channel)
+        runtime = (self.runtime_for(job.channel, job.agent_name) if self.runtime_for
+                   else controller.runtime if controller else None)
+        if (
+            runtime is None
+            or runtime.status().agent_name != job.agent_name
+            or await runtime.recipient_for_conversation(job.conversation_id) is None
+        ):
+            job.status, job.answer = (
+                "failed",
+                "La conversación o su bot ya no están disponibles.",
             )
-            job.decision = {}
-            job.status = "queued"
             self.queue.save(job)
+            return
+        allowed = await runtime.capabilities()
+        capability = job.decision.get("capability", "")
+        command = job.decision.get("command", "").strip()
+        if capability not in allowed or capability not in {
+            skill["capability"] for skill in job.skills
+        }:
+            result = "Esa habilidad ya no está asignada al bot. No se ejecutó ninguna acción."
+        elif len(job.observations) >= 4:
+            result = (
+                "Se alcanzó el límite de acciones de esta petición. Pide al usuario concretar."
+            )
+        elif not command or len(command) > 20000:
+            result = "La habilidad necesita una petición válida. Pide al usuario más detalles."
+        elif capability == CURIOSITY_CAPABILITY and not catalog_has_query(job.skills, command):
+            result = "Esa consulta no estaba disponible al recibir el mensaje."
+        elif _COMMAND_CONFIRM.match(command) and not (
+            _CONFIRM.fullmatch(job.prompt.strip())
+            and any(
+                str(approval.id) in job.approval_ids
+                for approval in self.approvals.pending_for_conversation(
+                    job.conversation_id,
+                    agent_name=capability.split(".")[0],
+                )
+            )
+        ):
+            result = "La operación requiere confirmación del usuario. Pídesela sin ejecutarla."
+        else:
+            confirm_memory_changes = (
+                (await runtime.persona_profile()).confirm_memory_changes
+                if capability == MEMORY_CAPABILITY else True
+            )
+            response = await self.handle(
+                IncomingMessage(
+                    id=uuid5(NAMESPACE_URL, f"{job.id}:skill:{len(job.observations)}"),
+                    conversation_id=job.conversation_id,
+                    received_at=datetime.fromtimestamp(job.created_at, UTC),
+                    channel=Channel(name=job.channel, agent_name=job.agent_name,
+                                    allowed_capabilities=allowed,
+                                    confirm_memory_changes=confirm_memory_changes),
+                    content=command,
+                    image_context=("[Imagen temporal " + job.prompt.split(
+                        "[Imagen temporal ", 1)[1]
+                        if "[Imagen temporal " in job.prompt else ""),
+                    ephemeral_image_context="[Imagen temporal " in job.prompt,
+                    required_capabilities=[capability],
+                )
+            )
+            result = response.message.content
+            if getattr(response.message, "images", None):
+                result += "\n\n" + "\n".join(
+                    f"{image.caption} · {image.url}" for image in response.message.images
+                )
+        if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY}:
+            job.decision = {}
+            job.answer = result
+            job.status = "completed"
+            self.queue.save(job)
+            return
+        job.observations.append(
+            {"capability": capability, "command": command, "result": result[:12000]}
+        )
+        job.decision = {}
+        job.status = "queued"
+        self.queue.save(job)
 
     async def run(self) -> None:
         while True:
