@@ -1,143 +1,142 @@
-# ARTEMIS
+# Artemis
 
-Artemis es una plataforma autohospedada de agentes para un entorno privado. Centraliza conversaciones de WhatsApp y Telegram, habilidades de servicios, memoria y tareas de desarrollo en un panel web en español. Su arquitectura es un **monolito modular**: una API coordina el dominio y la persistencia; los trabajadores de Codex y Antigravity ejecutan las tareas externas al contenedor.
+Artemis es una plataforma autohospedada para operar agentes e integraciones desde
+WhatsApp, Telegram y una consola web. Centraliza la asignación de habilidades,
+las confirmaciones de cambios, el seguimiento de tareas y la configuración de
+servicios. Está orientada a instalaciones privadas administradas por su operador.
 
-## Arquitectura y despliegue
+## Capacidades
 
-```mermaid
-flowchart TB
-    Browser["Navegador · panel React / Vite"] --> Web["artemis-web · Nginx · 127.0.0.1:8080"]
-    Web -->|/api/| API["artemis-api · FastAPI · /api/v1"]
-    WA["WhatsApp · long polling"] <--> Channels["Adaptadores de canales"]
-    TG["Telegram · bot"] <--> Channels
-    Channels <--> API
-    Apps["Seerr y otras aplicaciones"] -->|webhooks autenticados| API
-    API --> Core["Aplicación · conversación, orquestador y servicios"]
-    Core --> Registry["Registro de agentes y herramientas"]
-    Registry --> Services["Seerr · Karakeep · Usenet · GitHub"]
-    Core --> PG[("PostgreSQL · estado de plataforma")]
-    Core --> Memory[("Volumen memory-data · Chroma, imágenes y pendientes")]
-    Core <--> Queues[("Colas persistentes · volúmenes del host")]
-    Queues <--> Workers["Trabajadores del host · AGY y Codex"]
-    Core -->|opcional| Vision["Servidor de visión · API Ollama"]
-```
+| Área | Funciones |
+| --- | --- |
+| Canales y agentes | Conversación por WhatsApp y Telegram, perfiles de agente, habilidades asignables y comandos directos. [Canales y conversación](docs/conversation.md) |
+| Productividad | Consultar calendarios y archivos, crear o modificar eventos y trabajar con Google Docs. [Google Workspace](docs/google-workspace.md) |
+| Servicios personales | Consultar y gestionar contenido con [Seerr](docs/seerr.md), [Karakeep](docs/karakeep.md) y [Usenet](docs/usenet.md). Explorar catálogos con TMDB, actividad sísmica con USGS y TerraQuake, y repositorios con GitHub. |
+| Automatización | [Recordatorios](docs/reminders.md), [notificaciones](docs/notifications.md) y [webhooks](docs/webhooks.md) autenticados. [Curiosidad](docs/curiosity.md) incorpora operaciones de lectura a partir de contratos OpenAPI compatibles. |
+| Memoria y contexto | Registrar y consultar recuerdos, inspeccionar colecciones y configurar qué información se envía al proveedor conversacional. [Cerebro](docs/brain-ui.md) · [Context Builder](docs/context-builder.md) |
+| Operación y desarrollo | Revisar tareas y resultados en [Olympus](docs/olympus.md). Delegar trabajos de desarrollo a trabajadores de [Codex](docs/codex.md) y [Antigravity](docs/antigravity.md) instalados en el host. |
 
-Nginx sirve la interfaz y reenvía la API. PostgreSQL está en la red interna; la API no publica un puerto del host en el Compose principal. API y web usan sistema de archivos de solo lectura, directorios temporales y capacidades Linux retiradas. Los trabajadores del host tienen un ámbito de permisos distinto al contenedor API.
+Las habilidades requieren configuración y asignación explícita al agente. Las
+operaciones que requieren aprobación permanecen pendientes hasta que el usuario
+confirma el cambio. La cuenta, el canal y la conversación determinan el ámbito
+de ejecución.
 
-| Capa | Responsabilidad | Ubicación |
-| --- | --- | --- |
-| Presentación y canales | Panel, REST, entrada/salida de bots, validación de adjuntos | `frontend/src`, `backend/app/api`, `backend/app/infrastructure` |
-| Aplicación | Conversación, selección de habilidades, DAG, aprobaciones, recordatorios y entrega diferida | `backend/app/application` |
-| Dominio | Contratos tipados, capacidades, permisos y puertos de servicios | `backend/app/domain` |
-| Agentes y herramientas | Implementación de habilidades y ejecución controlada de operaciones | `backend/app/agents`, `backend/app/tools` |
-| Infraestructura | PostgreSQL, memoria vectorial, clientes HTTP, cifrado y colas | `backend/app/infrastructure` |
-| Trabajadores | Ejecución de CLI y publicación de resultados en la cola compartida | `scripts/` y servicios del host |
+## Arquitectura
 
-### Flujo de una conversación
+Artemis se organiza como una aplicación modular. FastAPI coordina los canales,
+la planificación, las aprobaciones y las integraciones. Nginx sirve la interfaz
+React y reenvía las solicitudes de API. El bridge en Rust gestiona el acceso a
+los proveedores conversacionales cuando está habilitado.
 
 ```mermaid
-sequenceDiagram
-    participant U as Usuario
-    participant C as WhatsApp / Telegram
-    participant A as API Artemis
-    participant W as Trabajador AGY
-    participant O as Orquestador / herramientas
-    C->>A: Mensaje tipado e identidad de conversación
-    A->>A: Cargar PERSONA y habilidades asignadas
-    A->>W: Encolar conversación persistente
-    W-->>A: Respuesta o solicitud estructurada de habilidad
-    opt Solicitud de habilidad
-        A->>A: Validar asignación, ámbito y confirmación
-        A->>O: Plan por capacidades y ejecución
-        O-->>A: Resultado o aprobación pendiente
-        A->>W: Resultado para redactar la respuesta
-    end
-    W-->>A: Respuesta final
-    A->>C: Entrega al chat de origen
-    C->>U: Respuesta
+flowchart LR
+    UI["Consola web"] --> Web["Nginx"]
+    Web --> API["API Artemis"]
+    Bots["WhatsApp y Telegram"] <--> API
+    API <--> Bridge["Bridge conversacional"]
+    API --> Minions["Despachador de minions"]
+    Minions --> Integrations["Habilidades e integraciones"]
+    API --> PG[("PostgreSQL")]
+    API --> Bao[("OpenBao Transit")]
+    API --> Memory[("Memoria persistente")]
+    API <--> Workers["Trabajadores Codex y Antigravity"]
 ```
 
-Los bots usan AGY como motor conversacional predeterminado y mantienen PERSONA e historial por identidad y conversación. El puente permite hasta cuatro acciones por mensaje y vuelve a comprobar las habilidades antes de ejecutarlas. La conversación utiliza un directorio separado y permisos que deniegan herramientas locales; PERSONA no concede permisos.
+### Flujo de trabajo
 
-Las solicitudes REST o con capacidades explícitas conservan el flujo `IncomingMessage → SkillSessionRouter → CapabilityPlanner → ExecutionPlan → DAGExecutor → Agent → ToolRegistry → OutgoingMessage`. El ejecutor procesa nodos disponibles concurrentemente, aplica timeout por agente y recoge resultados y errores. El planificador actual selecciona capacidades; no es un planificador autónomo de propósito general.
+1. Artemis identifica el chat y las habilidades asignadas. Un comando directo
+   puede resolverse sin invocar un modelo.
+2. Para una petición en lenguaje natural, el proveedor conversacional puede
+   proponer una capacidad del catálogo. El servidor vuelve a verificar la
+   asignación, los argumentos y los requisitos de aprobación.
+3. El orquestador envía la habilidad al despachador de minions. En WhatsApp y
+   Telegram, PostgreSQL conserva la cola y el buzón de entrega. El chat puede
+   seguir recibiendo mensajes mientras se ejecuta la tarea.
+4. Artemis entrega el resultado al chat de origen. Si una ejecución se
+   interrumpe tras comenzar, la recuperación informa que el resultado es
+   incierto y evita repetir la operación automáticamente.
 
-## Capacidades actuales del agente
+El despachador local admite cuatro ejecuciones concurrentes. Las operaciones
+del mismo agente y conversación se serializan para proteger el estado y las
+confirmaciones. La telemetría reciente de minions reside en memoria. Los
+trabajadores de desarrollo se ejecutan en el host con permisos más amplios y
+requieren su propia instalación y autenticación. [Minions y contratos](docs/native-tools-minions.md) · [Bridge conversacional](docs/rust-bridge.md)
 
-Las integraciones requieren configuración y asignación al bot correspondiente. Que una herramienta figure en el inventario administrativo no significa que cualquier agente pueda ejecutarla.
+### Contexto y consumo
 
-| Capacidad | Qué permite | Requisitos y límites |
-| --- | --- | --- |
-| Conversación y PERSONA | Preguntar, pedir ayuda y usar habilidades con lenguaje natural | Trabajador AGY disponible; perfiles y contexto separados por bot/conversación. [Guía](docs/conversation.md) |
-| Estado y ayuda | Consultar las capacidades disponibles y el estado del asistente | Agente base `assistant.status` |
-| Seerr | Buscar contenido, consultar solicitudes y estados, solicitar películas o series | Servicio configurado y confirmación de operaciones sensibles. [Guía](docs/seerr.md) |
-| Karakeep | Buscar marcadores y guardar enlaces | URL/API key; guardar requiere aprobación concreta. [Guía](docs/karakeep.md) |
-| Usenet | Buscar en NZBPlanet y gestionar cola, progreso e historial de NZBGet | Ambos servicios configurados; descarga, pausa y reanudación requieren confirmación. [Guía](docs/usenet.md) |
-| GitHub | Consultar repositorios, commits, ramas, issues y pull requests | Credenciales y habilidad asignada |
-| Codex y Antigravity | Revisar y modificar el proyecto, ejecutar comandos y crear herramientas | Trabajadores instalados y autenticados. El modo de desarrollo opera sobre el proyecto real con permisos amplios del host. [Codex](docs/codex.md) · [Antigravity](docs/antigravity.md) |
-| Notificaciones | Enviar avisos y consultar su historial; compartir entrega entre habilidades y webhooks | Canal y destinatario configurados. [Guía](docs/notifications.md) |
-| Recordatorios | Programar mensajes por fecha/hora o condición sobre el resultado de una herramienta | Frecuencia de revisión configurable. [Guía](docs/reminders.md) |
-| Cerebro y memoria | Buscar, recordar y olvidar información; inspeccionar colecciones, metadatos y embeddings | Aislamiento por agente en herramientas; registro automático de interacciones con cola de reintento. No implica recuperación automática al contexto. [Panel](docs/brain-ui.md) · [Registro](docs/conversation.md#memoria-automática-de-cerebro) |
-| Imágenes | Describir imágenes y recuperar referencias de la misma conversación | Motor de visión Ollama configurado; JPEG/PNG/WebP hasta 10 MiB, caducidad de 7 días. Una imagen sola se describe y guarda sin ejecutar habilidades. [Guía](docs/image-ingestion.md) |
-| Webhooks | Recibir y conservar eventos de Seerr y otras aplicaciones | Token de ingreso; consulta en Herramientas → Webhooks. [Guía](docs/webhooks.md) |
+El Context Builder permite configurar presupuestos de contexto por proveedor,
+seleccionar historial y recuerdos pertinentes y estimar el tamaño de la
+solicitud. El simulador prepara el contexto sin enviar mensajes al chat ni
+ejecutar habilidades. Las métricas de consumo real dependen de los datos
+reportados por el proveedor. El presupuesto de contexto se aplica a cada
+solicitud. Artemis aún carece de un límite monetario global de consumo.
+[Configuración y evaluación](docs/context-builder.md)
 
-### Herramientas nativas y minions
+## Despliegue
 
-Existe una base de function calling con contratos Pydantic/JSON Schema para `memory.search`, `memory.remember` y `memory.forget`. Valida argumentos, capacidades, activación, timeout y aprobaciones de mutaciones. No conecta por sí sola un nuevo bucle LLM a todas las herramientas.
+El Compose principal ejecuta `artemis-api`, `artemis-web`, `artemis-bridge`,
+`postgres` y `openbao`. La web se enlaza a `127.0.0.1` por defecto. La API,
+PostgreSQL y OpenBao se comunican por redes de Compose. Para acceso remoto,
+expón únicamente la web mediante un proxy TLS autenticado o una VPN privada.
+La red externa `seerr_default` debe existir antes del arranque.
 
-Los minions ejecutan trabajos acotados con concurrencia limitada, timeout y estados consultables desde Cerebro. El destino local está compuesto en la aplicación; existen adaptadores HTTP/SSH, pero requieren workers y configuración confiable adicionales. Su cola e historial son locales al proceso y se pierden al reiniciar. No son agentes autónomos con autoridad adicional. Véase [contratos, ejecución y límites](docs/native-tools-minions.md).
-
-### Curiosidad
-
-Desde WhatsApp o Telegram, di «Aprende esta API» y envía su OpenAPI. Curiosidad guarda las operaciones de lectura compatibles y el asistente puede seleccionarlas en futuras peticiones de ese chat. [Consulta los comandos, permisos y formatos admitidos.](docs/curiosity.md)
-
-## Persistencia y límites operativos
-
-- **PostgreSQL:** configuración, identidades y estado persistente de canales y servicios. Los secretos de configuración pueden protegerse con cifrado local o AWS KMS; consulta [KMS y recarga de canales](docs/aws-kms.md).
-- **Memoria:** Chroma y archivos en `memory-data`; las interacciones pendientes de embeddings se reintentan fuera del procesamiento del mensaje. La memoria general requiere eliminación explícita; las imágenes siguen su propia caducidad.
-- **Trabajos de desarrollo y conversación:** colas compartidas persistentes con los trabajadores del host. La API monta las colas, no las credenciales de autenticación del CLI Codex.
-- **Estado local:** algunas selecciones y aprobaciones permanecen en memoria. Reiniciar puede exigir repetir una búsqueda; no se garantiza ejecución exactamente una vez ni coordinación multiproceso para toda operación.
-
-Las habilidades de desarrollo tienen acceso al host según la instalación del trabajador y deben asignarse a conversaciones autorizadas. Sus permisos son independientes de las restricciones del modo conversacional. Consulta [seguridad](docs/security.md) y las guías de cada trabajador para los límites concretos.
-
-## Inicio rápido
-
-Requiere Docker y Docker Compose. El Compose principal conecta la API a la red externa `seerr_default`: debe existir antes del arranque, incluso si aún no configuras esa habilidad.
+Para una base **nueva**, prepara el archivo de contraseña sin sobrescribir un
+archivo existente. En una instalación con datos, usa la contraseña vigente.
 
 ```bash
-cp .env.example .env
-# Solo para una base nueva. Conserva el archivo si la base ya existe.
+cp --no-clobber .env.example .env
 sudo install -d -m 0700 /var/lib/artemis-postgres
-sudo sh -ec 'umask 077; set -C; openssl rand -base64 36 > /var/lib/artemis-postgres/password; chown 10001 /var/lib/artemis-postgres/password; chmod 0400 /var/lib/artemis-postgres/password'
+sudo sh -ec '
+  umask 077
+  set -C
+  openssl rand -base64 36 > /var/lib/artemis-postgres/password
+  chown 10001 /var/lib/artemis-postgres/password
+  chmod 0400 /var/lib/artemis-postgres/password
+'
 docker network inspect seerr_default >/dev/null 2>&1 || docker network create seerr_default
-make up
 ```
 
-Abre http://127.0.0.1:8080 (o el `WEB_PORT` configurado). El arranque de contenedores no instala los trabajadores del host ni un modelo de visión. Para conversar con los bots, instala Antigravity y configura el canal: [WhatsApp](docs/whatsapp.md), [Telegram](docs/telegram.md) y [conversación natural](docs/conversation.md).
+Configura el origen de autenticación y el acceso de operador para el dominio
+de la instalación. Si vas a usar Transit, inicializa OpenBao y verifica su
+AppRole según la guía antes de activar el cifrado. Después levanta el entorno
+con `make up` y abre [la consola local](http://127.0.0.1:8080), o el puerto
+definido en `WEB_PORT`. Configura e instala por separado los canales y
+trabajadores que vayas a usar. [Despliegue](docs/deployment.md) · [OpenBao](docs/openbao.md) · [WhatsApp](docs/whatsapp.md) · [Telegram](docs/telegram.md)
 
-Para un servidor persistente, sigue la [guía de despliegue](docs/deployment.md): configura autenticación administrativa, secretos duraderos, copias de seguridad y acceso autenticado.
+### Almacenamiento, secretos y recuperación
 
-## Panel y desarrollo
-
-La interfaz está en español e incluye gestión de agentes, habilidades, herramientas, canales, ajustes y Cerebro. **Ctrl+K** o **⌘+K** permite encontrar secciones. Tema, densidad y movimiento reducido se guardan en el navegador; el diseño se adapta a móvil. La fuente Atkinson Hyperlegible se sirve localmente con su [licencia OFL](frontend/public/fonts/atkinson-hyperlegible/OFL.txt).
-
-| Comando | Uso |
+| Componente | Datos y operación |
 | --- | --- |
-| `make setup` | Instalar dependencias locales de backend y frontend |
-| `make dev` | Mostrar comandos para iniciar API y frontend en desarrollo |
-| `make test` | Pruebas de backend y frontend |
-| `make lint` / `make typecheck` | Análisis estático y tipos |
-| `make security` / `make eval` | Análisis de seguridad y evaluaciones |
-| `make build` / `make up` | Construir imágenes / levantar el entorno |
+| PostgreSQL | Cuentas, configuración, aprobaciones, colas y resultados pendientes de entregar. Compose monta la contraseña de conexión como archivo protegido. |
+| OpenBao Transit | Cifrado de credenciales de integraciones y servicio. Las conexiones gestionadas se guardan cifradas en PostgreSQL. Las credenciales OAuth de Google y algunos secretos de servicio se guardan en archivos cifrados. |
+| Memoria y archivos | `memory-data` conserva Chroma y otros datos de aplicación. Los adjuntos tienen su propia política de retención. [Ingesta de imágenes](docs/image-ingestion.md) |
+| Trabajadores del host | Los trabajos de desarrollo y sus resultados usan colas compartidas con Artemis. Cada trabajador administra su sesión y credenciales. |
 
-La API expone `/api/v1/health`, `/api/v1/ready` y `/api/v1/openapi.json`. Los cambios de PERSONA y asignaciones se aplican sin reiniciar canales. Los cambios de código requieren reconstruir los servicios afectados; los scripts de trabajadores requieren actualizar también su copia instalada y esperar al fin de las tareas activas antes de recargarlos.
+Mantén `.env` para variables de despliegue. Respalda PostgreSQL, el almacenamiento
+de OpenBao y los volúmenes de aplicación. Conserva el material de recuperación
+y las credenciales de arranque con acceso restringido. Verifica una restauración
+en un entorno aislado. La instalación de referencia usa un solo host. La
+replicación de la API requiere revisar primero los pollers y el estado local.
+[Seguridad](docs/security.md) · [Despliegue y recuperación](docs/deployment.md)
 
-Documentación adicional: [diseño y contratos](docs/architecture.md), [decisiones de arquitectura](docs/adr), [hoja de ruta](docs/roadmap.md). Estos documentos incluyen propuestas e hitos históricos; este README resume el runtime actual y señala sus límites.
+## Desarrollo y verificación
 
+El backend usa Python 3.12 y FastAPI. La interfaz usa React, TypeScript y Vite.
+El bridge se implementa en Rust. Los contratos de dominio se mantienen
+separados de los adaptadores de infraestructura.
 
-### Context Builder
+| Comando | Propósito |
+| --- | --- |
+| `make setup` | Instalar dependencias de desarrollo. |
+| `make dev` | Mostrar los comandos para iniciar la API y la interfaz en desarrollo. |
+| `make test` | Ejecutar las pruebas del backend y del frontend. |
+| `make lint` y `make typecheck` | Verificar estilo y tipos. |
+| `make security` y `make eval` | Ejecutar análisis estático de seguridad y evaluaciones del backend. |
+| `make build` y `make up` | Construir imágenes e iniciar los servicios de Compose. |
 
-La consola incluye un [Context Builder en Rust](docs/context-builder.md) para
-configurar PERSONA, historial, memoria pertinente y presupuestos por proveedor.
-La optimización se instala desactivada. El simulador usa el motor real sin
-enviar mensajes ni ejecutar habilidades. Consulta la guía para preparar la
-autenticación interna y comparar estimaciones con los conteos de proveedores.
+La API expone `/api/v1/health`, `/api/v1/ready` y el esquema
+`/api/v1/openapi.json`. Las pruebas de integración con proveedores y bases de
+datos requieren configurar los servicios correspondientes. Consulta
+[arquitectura y contratos](docs/architecture.md), las [decisiones de arquitectura](docs/adr)
+y la [hoja de ruta](docs/roadmap.md) para separar el alcance actual de los hitos
+de evolución.
