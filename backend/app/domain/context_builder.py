@@ -118,5 +118,6 @@ class ContextInput(BaseModel):
     skills: list[dict[str, str]]
     observations: list[dict[str, str]]
     approvals: list[dict[str, str]]
+    required_tools: list[str] = Field(default_factory=list)
     actions_remaining: int
     settings: dict[str, dict[str, Any]]

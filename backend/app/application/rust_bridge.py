@@ -21,7 +21,7 @@ from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
-from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply
+from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply, chart_requested
 from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
@@ -424,6 +424,10 @@ class RustBridge:
         keep_for_chart = (
             whatsapp and decision.get("reply") == CHART_CAPABILITY and len(observations) < 3
         )
+        if whatsapp and capability in _CHART_SOURCE_SKILLS and len(observations) < 3:
+            keep_for_chart = keep_for_chart or chart_requested(
+                payload["text"], await self.store.history(row),
+            )
         if (capability in _IMAGE_CONTRACTS and whatsapp
                 and len(observations) < 4):
             try:

@@ -7,6 +7,7 @@ from hashlib import sha256
 from time import time
 from typing import Any
 
+from app.domain.chart_reply import CHART_CAPABILITY, chart_requested
 from app.domain.context_builder import ContextInput, ContextSettings
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.context_store import ContextStore
@@ -128,12 +129,18 @@ class ContextSource:
             "El bloque tools contiene los contratos utilizables en este turno. "
             "Una habilidad fuera de tools sigue asignada aunque su contrato no esté visible."
         )
+        chart_needed = (
+            row["channel"] == "whatsapp"
+            and any(skill["capability"] == CHART_CAPABILITY for skill in context["skills"])
+            and chart_requested(context["message"], history)
+        )
         data = ContextInput(
             core=core, extended=extended, instructions=instructions, history=history,
             greeting=context["greeting"], message=context["message"],
             image_context=context["image_context"], summary=summary, memories=memories,
             skills=context["skills"], observations=context["observations"],
             approvals=context.get("approvals", []), actions_remaining=context["actions_remaining"],
+            required_tools=[CHART_CAPABILITY] if chart_needed else [],
             settings=runtime_settings,
         )
         return redact(data.model_dump()), revision, summarized
