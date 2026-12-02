@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.infrastructure.database_config import require_database_url
 from app.infrastructure.operator_auth import (
     DIRECTORY_SCHEMA,
     SESSION_SECONDS,
@@ -47,7 +48,7 @@ async def operator_auth_lifespan(app: FastAPI) -> AsyncIterator[None]:
         or origin != f"https://{url.netloc}"
     ):
         raise RuntimeError("ARTEMIS_AUTH_ORIGIN debe ser un origen HTTPS sin ruta.")
-    store = OperatorAuth(os.environ["DATABASE_URL"])
+    store = OperatorAuth(require_database_url())
     await store.start()
     try:
         if not await store.pool.fetchval(

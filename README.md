@@ -105,7 +105,9 @@ Requiere Docker y Docker Compose. El Compose principal conecta la API a la red e
 
 ```bash
 cp .env.example .env
-# Edita .env: establece POSTGRES_PASSWORD y las integraciones necesarias.
+# Solo para una base nueva. Conserva el archivo si la base ya existe.
+sudo install -d -m 0700 /var/lib/artemis-postgres
+sudo sh -ec 'umask 077; set -C; openssl rand -base64 36 > /var/lib/artemis-postgres/password; chown 10001 /var/lib/artemis-postgres/password; chmod 0400 /var/lib/artemis-postgres/password'
 docker network inspect seerr_default >/dev/null 2>&1 || docker network create seerr_default
 make up
 ```

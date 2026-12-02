@@ -139,6 +139,7 @@ from app.infrastructure.channel_config import PostgresChannelConfigurationStore
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.curiosity import PostgresExplorationStore
+from app.infrastructure.database_config import configured_database_url
 from app.infrastructure.karakeep_config import PostgresKarakeepConfigurationStore
 from app.infrastructure.karakeep_http import HttpKarakeepClient
 from app.infrastructure.karakeep_unconfigured import UnconfiguredKarakeepClient
@@ -342,7 +343,7 @@ def create_app() -> FastAPI:
         approval_store: PostgresApprovalStore | None = None
         saved_settings: SeerrSettings | None = None
         saved_karakeep_settings: KarakeepSettings | None = None
-        database_url, encryption_key = os.getenv("DATABASE_URL"), configured_cipher()
+        database_url, encryption_key = configured_database_url(), configured_cipher()
         if database_url and encryption_key:
             seerr_store = PostgresSeerrConfigurationStore(database_url, encryption_key)
             await seerr_store.start()

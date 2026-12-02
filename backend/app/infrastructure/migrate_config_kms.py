@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 
 import asyncpg
 
@@ -14,6 +13,7 @@ from app.infrastructure.config_cipher import (
     LocalConfigurationCipher,
     configured_cipher,
 )
+from app.infrastructure.database_config import require_database_url
 from app.infrastructure.openbao_cipher import OpenBaoConfigurationCipher
 
 # SQL identifiers are fixed. Never accept arbitrary tables/columns from the command line.
@@ -47,7 +47,7 @@ async def migrate(apply: bool, *, local: bool = False, openbao: bool = False) ->
     )
     if not isinstance(cipher, expected):
         raise RuntimeError("El servidor debe usar el tipo de cifrado elegido antes de migrar.")
-    database_url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
+    database_url = require_database_url().replace("postgresql+asyncpg://", "postgresql://", 1)
     connection = await asyncpg.connect(database_url)
     count = 0
     try:

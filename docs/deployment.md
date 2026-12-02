@@ -8,12 +8,13 @@ Install Docker Engine with the Compose plugin, clone this repository, then creat
 
 ```bash
 cp .env.production.example .env.production
-openssl rand -base64 36       # POSTGRES_PASSWORD
+sudo install -d -m 0700 /var/lib/artemis-postgres
+sudo sh -ec 'umask 077; set -C; openssl rand -base64 36 > /var/lib/artemis-postgres/password; chown 10001 /var/lib/artemis-postgres/password; chmod 0400 /var/lib/artemis-postgres/password'
 openssl rand -base64 32       # ARTEMIS_ADMIN_TOKEN
 openssl rand -base64 32 | tr '+/' '-_'  # ARTEMIS_CONFIG_ENCRYPTION_KEY
 ```
 
-Paste the generated values into `.env.production`, along with the WhatsApp agent token created inside WhatsApp. The encryption key is required to read locally encrypted Seerr and Karakeep credentials after a restart: retain it in the host secret manager or encrypted password vault. Losing or replacing it intentionally makes previously stored skill credentials unreadable; configure the skills again in that case.
+Set the generated administrator and encryption values in `.env.production`, along with the WhatsApp agent token created inside WhatsApp. The encryption key is required to read locally encrypted Seerr and Karakeep credentials after a restart: retain it in the host secret manager or encrypted password vault. Losing or replacing it intentionally makes previously stored skill credentials unreadable; configure the skills again in that case.
 
 Start the stack:
 
@@ -43,3 +44,16 @@ docker compose --env-file .env.production -f docker-compose.yml -f docker-compos
 ```
 
 Test restoration on an isolated host before relying on a backup. Do not copy a production database or `.env.production` into source control.
+
+## PostgreSQL password file
+
+Compose mounts the existing password file as `/run/secrets/postgres_password`
+for the API and PostgreSQL. Set `ARTEMIS_POSTGRES_PASSWORD_PATH` to use a
+different host file. Back it up separately from the database alongside the
+installation's recovery material. The API only accepts direct `DATABASE_URL`
+configuration when no password file is configured.
+
+For an existing database, put its current password in the file. PostgreSQL's
+`POSTGRES_PASSWORD_FILE` initializes a new cluster and does not rotate the
+password on an existing volume. An already running PostgreSQL container
+retains its original Docker environment until it is recreated.

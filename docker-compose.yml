@@ -9,6 +9,7 @@ services:
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
       - ${ARTEMIS_CODEX_STATE_DIR:-/var/lib/artemis-codex}/queue:/data/codex
       - ${ARTEMIS_ANTIGRAVITY_STATE_DIR:-/var/lib/artemis-antigravity}/queue:/data/antigravity
+    secrets: [postgres_password]
     environment:
       ARTEMIS_CURIOSITY_ALLOWED_URLS: ${ARTEMIS_CURIOSITY_ALLOWED_URLS:-}
       ARTEMIS_REQUIRE_AUTH: "true"
@@ -33,7 +34,9 @@ services:
       TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
       WHATSAPP_AGENT_TOKEN: ${WHATSAPP_AGENT_TOKEN:-}
       WHATSAPP_AGENT_NAME: ${WHATSAPP_AGENT_NAME:-primary}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-artemis}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-artemis}
+      POSTGRES_DB: ${POSTGRES_DB:-artemis}
+      POSTGRES_USER: ${POSTGRES_USER:-artemis}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     depends_on:
       postgres:
         condition: service_healthy
@@ -117,10 +120,11 @@ services:
         max-file: "3"
   postgres:
     image: postgres:16-alpine
+    secrets: [postgres_password]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-artemis}
       POSTGRES_USER: ${POSTGRES_USER:-artemis}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes: [postgres-data:/var/lib/postgresql/data]
     networks: [internal]
     healthcheck:
@@ -128,6 +132,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+secrets:
+  postgres_password:
+    file: ${ARTEMIS_POSTGRES_PASSWORD_PATH:-/var/lib/artemis-postgres/password}
 volumes:
   memory-data:
   postgres-data:

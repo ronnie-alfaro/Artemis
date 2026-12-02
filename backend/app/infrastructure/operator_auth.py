@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import getpass
 import hashlib
-import os
 import secrets
 import sys
 from datetime import timedelta
@@ -12,6 +11,8 @@ from typing import Literal
 from uuid import uuid4
 
 import asyncpg
+
+from app.infrastructure.database_config import require_database_url
 
 USERNAME = "ronnie"
 SESSION_SECONDS = 8 * 60 * 60
@@ -184,7 +185,7 @@ class OperatorAuth:
 
 
 async def provision(password: str) -> None:
-    store = OperatorAuth(os.environ["DATABASE_URL"])
+    store = OperatorAuth(require_database_url())
     await store.start()
     try:
         await store.provision(password)
