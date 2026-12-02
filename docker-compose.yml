@@ -4,15 +4,17 @@ services:
     group_add: ["10002"]
     volumes:
       - memory-data:/data/memory
+      - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/service-secrets:/run/artemis-service-secrets:ro
+      - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/bridge-secrets:/run/artemis-bridge-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
       - ${ARTEMIS_CODEX_STATE_DIR:-/var/lib/artemis-codex}/queue:/data/codex
       - ${ARTEMIS_ANTIGRAVITY_STATE_DIR:-/var/lib/artemis-antigravity}/queue:/data/antigravity
     environment:
       ARTEMIS_CURIOSITY_ALLOWED_URLS: ${ARTEMIS_CURIOSITY_ALLOWED_URLS:-}
       ARTEMIS_REQUIRE_AUTH: "true"
-      ARTEMIS_ADMIN_TOKEN: ${ARTEMIS_ADMIN_TOKEN:-}
+      ARTEMIS_SERVICE_SECRETS_DIR: /run/artemis-service-secrets
+      ARTEMIS_CONTEXT_TOKEN_FILE: /run/artemis-bridge-secrets/context-token
       ARTEMIS_AUTH_ORIGIN: ${ARTEMIS_AUTH_ORIGIN:-}
-      ARTEMIS_CONTEXT_TOKEN: ${ARTEMIS_CONTEXT_TOKEN:-}
       ARTEMIS_BRIDGE_URL: ${ARTEMIS_BRIDGE_URL:-}
       ARTEMIS_BRIDGE_ALLOWED_URLS: ${ARTEMIS_BRIDGE_ALLOWED_URLS:-}
       ARTEMIS_MEMORY_DIR: /data/memory
@@ -21,13 +23,8 @@ services:
       ARTEMIS_ANTIGRAVITY_QUEUE_DIR: /data/antigravity
       ARTEMIS_CODEX_QUEUE_DIR: /data/codex
       ARTEMIS_WEBHOOK_WHATSAPP_RECIPIENT: ${ARTEMIS_WEBHOOK_WHATSAPP_RECIPIENT:-}
-      ARTEMIS_WEBHOOK_TOKEN: ${ARTEMIS_WEBHOOK_TOKEN:-}
       ARTEMIS_LOG_LEVEL: ${ARTEMIS_LOG_LEVEL:-INFO}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SEERR_BASE_URL: ${SEERR_BASE_URL:-}
-      SEERR_API_KEY: ${SEERR_API_KEY:-}
-      TMDB_RAT: ${TMDB_RAT:-}
-      TMDB_API: ${TMDB_API:-}
       ARTEMIS_OPENBAO_ENABLED: ${ARTEMIS_OPENBAO_ENABLED:-false}
       ARTEMIS_KMS_KEY_ID: ${ARTEMIS_KMS_KEY_ID:-}
       AWS_REGION: ${AWS_REGION:-}
@@ -64,7 +61,7 @@ services:
   artemis-bridge:
     build: ./bridge
     environment:
-      ARTEMIS_CONTEXT_TOKEN: ${ARTEMIS_CONTEXT_TOKEN:-}
+      ARTEMIS_CONTEXT_TOKEN_FILE: /run/artemis-bridge-secrets/context-token
     restart: unless-stopped
     networks: [bridge-internal, bridge-egress]
     read_only: true
@@ -76,6 +73,7 @@ services:
         tmpfs:
           size: 134217728
           mode: 1023
+      - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/bridge-secrets:/run/artemis-bridge-secrets:ro
       - ${ARTEMIS_BRIDGE_ADAPTERS_DIR:-/var/lib/artemis-bridge/adapters}:/providers:ro
       - ${ARTEMIS_BRIDGE_STATE_DIR:-/var/lib/artemis-bridge/state}:/state
       - ${ARTEMIS_BRIDGE_CODEX_BIN_DIR:-/usr/local/lib/artemis-codex/bin}:/cli/codex:ro

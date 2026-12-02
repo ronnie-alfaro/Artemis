@@ -18,6 +18,7 @@ from app.infrastructure.operator_auth import (
     SIGNUP_SCHEMA,
     OperatorAuth,
 )
+from app.infrastructure.service_secrets import service_secret
 
 COOKIE = "__Host-artemis_session"
 STATUS = "/api/v1/auth/status"
@@ -36,7 +37,7 @@ def require_api_auth() -> bool:
 async def operator_auth_lifespan(app: FastAPI) -> AsyncIterator[None]:
     origin = os.getenv("ARTEMIS_AUTH_ORIGIN", "")
     if not origin:
-        if require_api_auth() and not os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip():
+        if require_api_auth() and not service_secret("ARTEMIS_ADMIN_TOKEN").strip():
             raise RuntimeError("Configura autenticación antes de arrancar Artemis.")
         yield
         return
@@ -168,7 +169,7 @@ def install_operator_auth(app: FastAPI) -> None:
     async def auth_status(request: Request) -> JSONResponse:
         store = get_store(request)
         if store is None:
-            required = bool(os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip())
+            required = bool(service_secret("ARTEMIS_ADMIN_TOKEN").strip())
             return auth_response({"authentication_required": required})
         identity = await session_identity(request, store)
         return auth_response({

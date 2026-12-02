@@ -81,12 +81,17 @@ struct Attempt {
 }
 
 fn context_authorized(headers: &HeaderMap) -> bool {
-    let Ok(secret) = std::env::var("ARTEMIS_CONTEXT_TOKEN") else {
+    let secret = match std::env::var_os("ARTEMIS_CONTEXT_TOKEN_FILE") {
+        Some(path) => std::fs::read_to_string(path),
+        None => Ok(std::env::var("ARTEMIS_CONTEXT_TOKEN").unwrap_or_default()),
+    };
+    let Ok(secret) = secret else {
         return false;
     };
     let Some(value) = headers.get("x-artemis-context-token") else {
         return false;
     };
+    let secret = secret.trim_end_matches(['\r', '\n']);
     let bytes = value.as_bytes();
     secret.len() >= 32
         && secret.len() == bytes.len()

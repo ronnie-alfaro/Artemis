@@ -148,6 +148,12 @@ from app.infrastructure.reminders import PostgresReminderStore
 from app.infrastructure.seerr_config import PostgresSeerrConfigurationStore
 from app.infrastructure.seerr_http import HttpSeerrClient
 from app.infrastructure.seerr_unconfigured import UnconfiguredSeerrClient
+from app.infrastructure.service_secrets import (
+    clear_service_secrets,
+    load_service_secrets,
+    service_secret,
+    service_secret_source,
+)
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
 from app.infrastructure.telegram_http import HttpTelegramClient
@@ -294,7 +300,7 @@ def build_orchestrator(
 
 
 def configured_tmdb_client() -> TmdbClient:
-    return TmdbClient(os.getenv("TMDB_RAT", ""), os.getenv("TMDB_API", ""))
+    return TmdbClient(service_secret("TMDB_RAT"), service_secret("TMDB_API"))
 
 
 def configured_seerr_client() -> SeerrClient | None:
@@ -637,8 +643,12 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def combined_lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with operator_auth_lifespan(app), lifespan(app):
-            yield
+        await load_service_secrets()
+        try:
+            async with operator_auth_lifespan(app), lifespan(app):
+                yield
+        finally:
+            clear_service_secrets()
 
     app = FastAPI(
         title="Artemis API", version="0.1.0", openapi_url="/api/v1/openapi.json",
@@ -681,7 +691,7 @@ def create_app() -> FastAPI:
         supplied_id = request.headers.get("x-request-id", "")
         valid_id = re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", supplied_id)
         request_id = supplied_id if valid_id else str(uuid4())
-        admin_token = os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip()
+        admin_token = service_secret("ARTEMIS_ADMIN_TOKEN").strip()
         store = get_store(request)
         path = request.url.path
         metrics_path = path == "/metrics" or path.startswith("/metrics/")
@@ -776,8 +786,9 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/skills/github/configuration")
     async def github_configuration() -> dict[str, object]:
-        return {"configured": bool(os.getenv("GITHUB_TOKEN")),
-                "credential_source": "environment", "base_url": "https://api.github.com"}
+        return {"configured": bool(service_secret("GITHUB_TOKEN")),
+                "credential_source": service_secret_source("GITHUB_TOKEN"),
+                "base_url": "https://api.github.com"}
 
     @app.get("/api/v1/channels/whatsapp", response_model=WhatsAppChannelStatus)
     async def whatsapp_status() -> WhatsAppChannelStatus:
@@ -845,7 +856,7 @@ def create_app() -> FastAPI:
             TERRAQUAKE_CAPABILITY: True,
             USGS_CAPABILITY: True,
             MEMORY_CAPABILITY: True,
-            "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
+            "github.repositories": bool(service_secret("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,
             "google.workspace": isinstance(google_agent, GoogleWorkspaceAgent)
             and (google_agent.google.directory / "client").is_file(),

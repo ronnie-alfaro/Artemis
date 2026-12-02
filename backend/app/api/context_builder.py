@@ -1,5 +1,4 @@
 """Admin configuration and read-only simulation through the live Rust engine."""
-import os
 import re
 from typing import Any, Literal
 from uuid import UUID
@@ -16,6 +15,7 @@ from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.context_builder import ContextSettings
 from app.domain.models import Channel, IncomingMessage
 from app.domain.whatsapp import DEFAULT_PERSONA
+from app.infrastructure.service_secrets import service_secret
 
 router = APIRouter(prefix="/api/v1/context-builder", tags=["context-builder"])
 AgentChannel = Literal["whatsapp", "telegram"]
@@ -23,7 +23,7 @@ AgentChannel = Literal["whatsapp", "telegram"]
 
 def admin(request: Request) -> RustBridge:
     identity = getattr(request.state, "user", None)
-    if not os.getenv("ARTEMIS_ADMIN_TOKEN", "").strip() and not (
+    if not service_secret("ARTEMIS_ADMIN_TOKEN").strip() and not (
         identity and identity["role"] == "admin"
     ):
         raise HTTPException(503, "Configura acceso administrativo para administrar el contexto.")

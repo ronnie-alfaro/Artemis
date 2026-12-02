@@ -33,3 +33,24 @@ docker compose exec -T artemis-api python -m app.infrastructure.migrate_config_k
 ```
 
 El diseño actual cifra por tipo de conexión. El aislamiento de secretos entre cuentas exige añadir la identidad del propietario al contexto de Transit cuando las conexiones tengan dueño. Si desaparece el AppRole o necesitas modificar políticas, usa el procedimiento oficial de [generación de un token raíz con la clave de apertura](https://openbao.org/docs/commands/operator/generate-root/). El proceso normal de Artemis no utiliza ese token.
+
+## Credenciales de servicio
+
+La API lee los archivos cifrados de `service-secrets` bajo el directorio de
+OpenBao. Al arrancar, los descifra con Transit y conserva los valores en
+memoria. Los archivos se montan en la API en modo de solo lectura. El token
+compartido del Context Builder se monta por separado en la API y en el bridge
+como `bridge-secrets/context-token`; el bridge no recibe el AppRole de la API.
+
+Para importar una instalación que todavía tenga los secretos en Compose, ejecuta
+`python3 scripts/openbao_service_secrets.py import-compose` en el host, antes de
+retirarlos de la fuente anterior. El importador comprueba el descifrado y rechaza
+sobrescribir por accidente un valor diferente. El comando
+`python3 scripts/openbao_service_secrets.py verify` verifica los archivos
+existentes sin mostrar valores.
+
+`github_sync.py` lee el token cifrado con OpenBao Transit en el host. También
+acepta un `GITHUB_TOKEN` exportado explícitamente para otros entornos. Respalda
+los archivos cifrados de servicio junto con los datos que dependen de Transit.
+Respalda el material de recuperación y el token del bridge por separado, en
+almacenamiento de acceso restringido.

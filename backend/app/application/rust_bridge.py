@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from datetime import datetime
@@ -43,6 +42,7 @@ from app.infrastructure.conversation_bridge import (
     TurnPayload,
 )
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.service_secrets import service_secret
 
 logger = logging.getLogger(__name__)
 BASIC = "El asistente está en modo básico. Escribe «ayuda» para ver los comandos disponibles."
@@ -141,7 +141,7 @@ class RustBridge:
             [IncomingMessage, ExecutionPlan, dict[str, str]], Awaitable[ChatResponse]
         ] | None = None
         self.pending_approvals = pending_approvals
-        self.context_token = os.getenv("ARTEMIS_CONTEXT_TOKEN", "")
+        self.context_token = service_secret("ARTEMIS_CONTEXT_TOKEN")
         context_store = getattr(store, "context", None)
         self.context_source = (
             ContextSource(context_store, MemoryManager()) if context_store is not None else None
