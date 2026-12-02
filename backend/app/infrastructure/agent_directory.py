@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.domain.channels import ChannelConnection, Provider
@@ -50,7 +51,7 @@ class PostgresAgentDirectory(PostgresWhatsAppStateStore):
     def key(agent_id: UUID) -> str:
         return f"agent:{agent_id}"
 
-    async def list_agents(self) -> list[dict]:
+    async def list_agents(self) -> list[dict[str, Any]]:
         rows = await self._connection_pool.fetch("""
             SELECT id, COALESCE(p.display_name, a.name) AS name
             FROM artemis_agents a LEFT JOIN whatsapp_agent_personas p
@@ -102,7 +103,9 @@ class PostgresAgentDirectory(PostgresWhatsAppStateStore):
             SELECT agent_id FROM artemis_agent_channels
             WHERE owner_id=$1 AND provider=$2 AND connection_name=$3
         """
-        existing = await pool.fetchval(statement, self.owner, provider, connection_name)
+        existing: UUID | None = await pool.fetchval(
+            statement, self.owner, provider, connection_name,
+        )
         if existing is not None:
             return existing
         # Serializes adoption across live pollers and API requests.

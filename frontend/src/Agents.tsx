@@ -84,6 +84,7 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     "curiosity.api": "Integrar APIs · Curiosidad",
     "memory.records": "Buscar y editar recuerdos · Chroma",
     "tmdb.catalog": "Películas y series · TMDB",
+    "google.workspace": "Calendar, Drive y Docs · Google Workspace",
     "seerr.media": "Películas y series · Seerr",
     "github.repositories": "Repositorios y actividad · GitHub",
     "karakeep.bookmarks": "Buscar y guardar enlaces · Karakeep",

@@ -46,5 +46,5 @@ def render_chart(chart: ChartReply) -> bytes:
         parse_math=False, fontsize=9,
     )
     with BytesIO() as output:
-        canvas.print_png(output)
+        canvas.print_png(output)  # type: ignore[no-untyped-call]
         return output.getvalue()

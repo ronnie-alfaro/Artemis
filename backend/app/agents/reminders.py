@@ -37,7 +37,7 @@ class DelayTrigger(BaseModel):
     seconds: int = Field(strict=True, gt=0, le=315360000)
 
 
-_TRIGGER = TypeAdapter(ReminderTrigger)
+_TRIGGER: TypeAdapter[ReminderTrigger] = TypeAdapter(ReminderTrigger)
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 _STATES = {
     "active": "Pendiente",
@@ -96,11 +96,13 @@ class RemindersAgent:
         message = request.message
         channel = message.channel
         try:
-            if (channel.name not in {"whatsapp", "telegram"} or not channel.agent_name
+            name = channel.name
+            if ((name != "whatsapp" and name != "telegram") or not channel.agent_name
                     or REMINDERS_CAPABILITY not in channel.allowed_capabilities):
                 raise ValueError("Activa Tareas programadas en la configuración de este bot.")
             scope = ReminderScope(
-                channel=channel.name, agent=channel.agent_name,
+                channel="whatsapp" if name == "whatsapp" else "telegram",
+                agent=channel.agent_name,
                 conversation=message.conversation_id,
             )
             content = await self.command(scope, request)
@@ -156,6 +158,7 @@ class RemindersAgent:
         if not isinstance(data, dict):
             raise ValueError("La tarea necesita un disparador y un aviso o una acción.")
         raw_trigger = data.get("trigger")
+        trigger: ReminderTrigger
         if isinstance(raw_trigger, dict) and raw_trigger.get("kind") == "delay":
             delay = DelayTrigger.model_validate(raw_trigger)
             due = message.received_at + timedelta(seconds=delay.seconds)
@@ -179,8 +182,11 @@ class RemindersAgent:
         action = ScheduledAction.model_validate(data["action"]) if data.get("action") else None
         if action:
             validate_action(action, allowed)
+        notice = data.get("message")
+        if not isinstance(notice, str):
+            raise ValueError("La tarea necesita un aviso de texto.")
         reminder = await self.service.create(ChatReminderCreate(
-            scope=scope, action=action, trigger=trigger, message=data.get("message"),
+            scope=scope, action=action, trigger=trigger, message=notice,
             request_id=message.id,
         ))
         when = (

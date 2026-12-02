@@ -16,6 +16,7 @@ class SkillPresentation(BaseModel):
 
 
 TMDB_CAPABILITY = "tmdb.catalog"
+GOOGLE_CAPABILITY = "google.workspace"
 MEMORY_CAPABILITY = "memory.records"
 TERRAQUAKE_CAPABILITY = "terraquake.earthquakes"
 USGS_CAPABILITY = "usgs.earthquakes"
@@ -25,6 +26,9 @@ DEFAULT_PRESENTATIONS = {
     "reminders": SkillPresentation(
         name="Tareas programadas",
         description="Programa avisos o acciones por fecha, plazo o condición.",
+    ),
+    "google": SkillPresentation(
+        name="Google Workspace", description="Consulta y edita Calendar, Drive y Docs."
     ),
     "memory": SkillPresentation(name="Memoria", description="Busca y edita recuerdos del chat."),
     "terraquake": SkillPresentation(

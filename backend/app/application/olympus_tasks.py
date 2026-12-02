@@ -96,11 +96,12 @@ def task_detail(item: dict[str, Any]) -> dict[str, Any]:
     for key in ("trigger", "action"):
         if isinstance(item.get(key), str):
             item[key] = json.loads(item[key])
-    return redact({
+    result: dict[str, Any] = redact({
         key: value.isoformat() if isinstance(value, datetime)
         else str(value) if isinstance(value, UUID) else value
         for key, value in item.items() if key != "total"
     })
+    return result
 
 
 class OlympusTasks:

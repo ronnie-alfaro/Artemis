@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from builtins import list as list_type
 from collections.abc import Mapping
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -60,8 +61,9 @@ class PostgresReminderStore:
     def _model(row: Mapping[str, object]) -> Reminder:
         data = dict(row)
         for field in ("trigger", "scope", "action"):
-            if isinstance(data.get(field), str):
-                data[field] = json.loads(data[field])
+            value = data.get(field)
+            if isinstance(value, str):
+                data[field] = json.loads(value)
         return Reminder.model_validate(data)
 
     async def create(self, payload: ReminderCreate) -> Reminder:
@@ -103,7 +105,7 @@ class PostgresReminderStore:
         """)
         return [self._model(row) for row in rows]
 
-    async def list_for_chat(self, scope: ReminderScope) -> list[Reminder]:
+    async def list_for_chat(self, scope: ReminderScope) -> list_type[Reminder]:
         rows = await self.pool.fetch("""
             SELECT * FROM reminders WHERE scope=$1::jsonb AND status <> 'cancelled'
             ORDER BY (status = 'completed'), created_at DESC LIMIT 100

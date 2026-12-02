@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import asyncpg
@@ -37,7 +37,7 @@ class ChannelCredentials(BaseModel):
 def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], list[str]]) -> None:
     def directory(request: Request) -> PostgresAgentDirectory:
         require_persona_owner(request)
-        store = getattr(request.app.state, "agent_directory", None)
+        store: PostgresAgentDirectory | None = getattr(request.app.state, "agent_directory", None)
         if store is None:
             raise HTTPException(503, "El directorio de agentes no está disponible.")
         return store
@@ -56,7 +56,7 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         )
 
     @app.get("/api/v1/agent-directory")
-    async def list_agents(request: Request) -> dict:
+    async def list_agents(request: Request) -> dict[str, Any]:
         store = directory(request)
         connections = []
         registry: AgentChannels = request.app.state.agent_channels
@@ -74,7 +74,7 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
                 "available_capabilities": available_capabilities()}
 
     @app.post("/api/v1/agent-directory", status_code=201)
-    async def create_agent(request: Request, payload: CreateAgent) -> dict:
+    async def create_agent(request: Request, payload: CreateAgent) -> dict[str, Any]:
         identifier = await directory(request).create(payload.name)
         return {"id": str(identifier), "name": payload.name}
 
@@ -126,7 +126,7 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
     @app.post("/api/v1/agent-directory/{agent_id}/channels/{provider}", status_code=201)
     async def create_channel(
         request: Request, agent_id: UUID, provider: Provider, payload: ChannelCredentials,
-    ) -> dict:
+    ) -> dict[str, Any]:
         await owned(request, agent_id)
         registry: AgentChannels = request.app.state.agent_channels
         settings = ChannelConnection(token=payload.token, allowed_user_ids=payload.allowed_user_ids)

@@ -13,7 +13,7 @@ from app.domain.image_reply import ImageReply
 from app.infrastructure.context_store import SCHEMA, ContextStore
 
 OutboxImage = ImageReply | ChartReply | list[ImageReply]
-OUTBOX_IMAGE = TypeAdapter(OutboxImage)
+OUTBOX_IMAGE: TypeAdapter[OutboxImage] = TypeAdapter(OutboxImage)
 
 DEFAULT_PROVIDERS = ["codex", "agy"]
 

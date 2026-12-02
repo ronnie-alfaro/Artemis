@@ -31,6 +31,22 @@ export const skillCatalog: Skill[] = [
     ],
   },
   {
+    id: "google", name: "Google Workspace", category: "Productividad", icon: "skills",
+    service: "Google Calendar, Drive y Docs",
+    description: "Consulta calendarios, busca archivos y trabaja con tus documentos desde WhatsApp.",
+    confirmation: "El chat te pedirá confirmación antes de escribir en Google.",
+    workflow: { title: "Usar Google Workspace desde WhatsApp", steps: [
+      { title: "Asigna la habilidad a tu agente", description: "Activa Google Workspace en Agentes." },
+      { title: "Vincula tu cuenta", description: "Escribe «google vincular» en tu chat privado y usa su identificador al autorizar Google desde el servidor." },
+      { title: "Pide una consulta o un cambio", description: "Revisa los datos y escribe «confirmo» para aplicar una modificación." },
+    ]},
+    capabilities: [
+      { title: "Calendar", description: "Lista calendarios, consulta eventos y crea o modifica citas.", icon: "clock" },
+      { title: "Drive", description: "Busca y renombra archivos, y lee o edita archivos de texto.", icon: "search" },
+      { title: "Docs", description: "Lee y crea documentos, añade texto o sustituye una frase.", icon: "skills" },
+    ],
+  },
+  {
     id: "seerr", name: "Seerr", category: "Películas y series", icon: "skills", service: "Tu biblioteca en Seerr",
     description: "Encuentra películas y series para tu biblioteca y sigue el estado de tus solicitudes.",
     confirmation: "Crear una solicitud requiere tu confirmación.",

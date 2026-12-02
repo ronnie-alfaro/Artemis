@@ -16,6 +16,7 @@ from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
 from app.domain.models import IncomingMessage, ReactionOption
 from app.domain.reminders import CANCEL_SCHEDULE, RELATIVE_NOTICE
 from app.domain.skills import (
+    GOOGLE_CAPABILITY,
     MEMORY_CAPABILITY,
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
@@ -26,6 +27,7 @@ from app.domain.skills import (
 )
 
 SKILL_CAPABILITIES = {
+    "google": GOOGLE_CAPABILITY,
     "reminders": REMINDERS_CAPABILITY,
     "memory": MEMORY_CAPABILITY,
     "curiosity": CURIOSITY_CAPABILITY,
@@ -76,7 +78,9 @@ class SkillSessionRouter:
         allowed = message.channel.allowed_capabilities
         return {skill: capability for skill, capability in SKILL_CAPABILITIES.items()
                 if capability in allowed or (
-                    not allowed and capability not in {CURIOSITY_CAPABILITY, USGS_CAPABILITY}
+                    not allowed and capability not in {
+                        CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY,
+                    }
                 )}
 
     @staticmethod
@@ -109,6 +113,17 @@ class SkillSessionRouter:
             return message.model_copy(update={
                 "required_capabilities": [CURIOSITY_CAPABILITY],
             }), {CHAT_CONTEXT_KEY: "true"}
+        if message.channel.name == "whatsapp" and (
+            GOOGLE_CAPABILITY in message.channel.allowed_capabilities
+        ):
+            text = message.content.strip().casefold()
+            pending = self.approvals.pending_for_conversation(
+                message.conversation_id, agent_name="google",
+            )
+            if text.startswith("google ") or (pending and text in {"confirmo", "cancelar"}):
+                return message.model_copy(update={
+                    "required_capabilities": [GOOGLE_CAPABILITY],
+                }), {"google_direct_chat": "true"}
         available = self._available(message)
         if message.channel.natural_conversation and "reminders" in available:
             text = message.content.strip()

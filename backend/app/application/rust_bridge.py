@@ -44,7 +44,9 @@ _MEMORY_COMMAND = "recordar automáticamente "
 _MEMORY_QUEUED = "Recuerdo en cola."
 _MEMORY_SKIPPED = "No se añadió un recuerdo automático."
 _CHART_SOURCE_SKILLS = {USGS_CAPABILITY, CURIOSITY_CAPABILITY}
-_IMAGE_CONTRACTS = {IMAGE_REPLY_CAPABILITY: ImageReply, CHART_CAPABILITY: ChartReply}
+_IMAGE_CONTRACTS: dict[str, type[ImageReply] | type[ChartReply]] = {
+    IMAGE_REPLY_CAPABILITY: ImageReply, CHART_CAPABILITY: ChartReply,
+}
 
 INSTRUCTIONS = (
     "Eres el asistente de Artemis. Sigue la PERSONA para el tono. Devuelve solamente un objeto "

@@ -21,6 +21,7 @@ from app.agents.antigravity import AntigravityAgent
 from app.agents.codex import CodexAgent
 from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
+from app.agents.google_workspace import GoogleWorkspaceAgent
 from app.agents.karakeep import KarakeepAgent
 from app.agents.memory import MemoryAgent
 from app.agents.reminders import RemindersAgent
@@ -210,6 +211,8 @@ def build_orchestrator(
     agents.register(github_agent)
     tools.register(TerraQuakeTool(), authorized_agents={"terraquake", "control-plane"})
     terraquake_agent = TerraQuakeAgent(tools)
+    google_agent = GoogleWorkspaceAgent(approvals)
+    agents.register(google_agent)
     agents.register(terraquake_agent)
     tools.register(UsgsTool(), authorized_agents={"usgs", "control-plane"})
     usgs_agent = UsgsAgent(tools)
@@ -237,7 +240,7 @@ def build_orchestrator(
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-                reminders_agent, usgs_agent,
+                google_agent, reminders_agent, usgs_agent,
             )
             for capability in agent.definition.capabilities
         }
@@ -324,6 +327,7 @@ def create_app() -> FastAPI:
     orchestrator = build_orchestrator(configured_seerr_client(), configured_karakeep_client())
 
     @asynccontextmanager
+    google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seerr_store: PostgresSeerrConfigurationStore | None = None
         karakeep_store: PostgresKarakeepConfigurationStore | None = None
@@ -811,7 +815,8 @@ def create_app() -> FastAPI:
         if controller.store is None:
             raise HTTPException(503, "Configura el cifrado y PostgreSQL para guardar los canales.")
         try:
-            result = await app.state.agent_channels.configure_default(controller, payload)
+            channel_manager: AgentChannels = app.state.agent_channels
+            result = await channel_manager.configure_default(controller, payload)
         except ValueError:
             raise HTTPException(422, "Revisa el token y los identificadores de usuarios.") from None
         except ConfigurationEncryptionError:
@@ -841,6 +846,8 @@ def create_app() -> FastAPI:
             "karakeep.bookmarks": app.state.karakeep_configured,
             "usenet.downloads": app.state.usenet_configured,
             "antigravity.assistant": orchestrator.antigravity_queue.available,  # type: ignore[attr-defined]
+            "google.workspace": isinstance(google_agent, GoogleWorkspaceAgent)
+            and (google_agent.google.directory / "client").is_file(),
             "codex.assistant": orchestrator.codex_queue.available,  # type: ignore[attr-defined]
         }
         return [
@@ -1188,6 +1195,8 @@ def create_app() -> FastAPI:
             await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
         if approval.agent_name == "memory" and approval.tool_name in {
             "memory.remember", "memory.update",
+        if approval.agent_name == "google" and isinstance(google_agent, GoogleWorkspaceAgent):
+            await google_agent.approve_operation(approval)
         } and "_conversation" in approval.parameters:
             memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
             if isinstance(memory_agent, MemoryAgent):
