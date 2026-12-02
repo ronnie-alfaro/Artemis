@@ -288,13 +288,16 @@ class WhatsAppAgentRuntime:
                         agent_name=agent,
                     ),
                     content=content, ephemeral_image_context=bool(records),
+                    provider_message_id=inbound.id,
                     image_context=ImageIngestion.context(records),
                 )
             )
         outgoing = response.message
-        if outgoing.deferred:
-            await self._state.mark_completed(self._agent_key, inbound)
-            return
+        if not outgoing.deferred:
+            await self.send_result(inbound.sender_id, outgoing, inbound.id)
+        await self._state.mark_completed(self._agent_key, inbound)
+
+    def _format_result(self, outgoing: OutgoingMessage) -> tuple[OutgoingMessage, list[str]]:
         if self._channel_name == "telegram":
             outgoing = outgoing.model_copy(update={"reaction_options": []})
         menu = ""
@@ -331,18 +334,44 @@ class WhatsAppAgentRuntime:
                 )
                 chunks.extend(whatsapp_chunks(choices + "\n\nReacciona aquí con el emoji elegido. "
                                                "Opciones válidas durante 15 minutos."))
-        async with self._recipient_locks[inbound.sender_id]:
-            for chunk in chunks:
-                sent_id = await self._client.send_text(
-                    inbound.sender_id, outgoing.model_copy(update={"content": chunk}), inbound.id
-                )
-            if outgoing.reaction_options:
-                await self._state.save_reaction_menu(
-                    self._agent_key, inbound.sender_id, sent_id, outgoing.reaction_options
+        return outgoing, chunks
+
+    async def _send_result_text(
+        self, recipient: str, outgoing: OutgoingMessage, content: str,
+        last: bool, reply_to: str | None,
+    ) -> None:
+        sent_id = await self._client.send_text(
+            recipient, outgoing.model_copy(update={"content": content}), reply_to,
+        )
+        if last and outgoing.reaction_options:
+            await self._state.save_reaction_menu(
+                self._agent_key, recipient, sent_id, outgoing.reaction_options,
+            )
+
+    async def send_result(
+        self, recipient: str, outgoing: OutgoingMessage, reply_to: str | None = None,
+    ) -> None:
+        outgoing, chunks = self._format_result(outgoing)
+        async with self._recipient_locks[recipient]:
+            for index, chunk in enumerate(chunks):
+                await self._send_result_text(
+                    recipient, outgoing, chunk, index == len(chunks) - 1, reply_to,
                 )
         for image in outgoing.images:
-            await self.send_image_notification(inbound.sender_id, image)
-        await self._state.mark_completed(self._agent_key, inbound)
+            await self.send_image_notification(recipient, image)
+
+    async def send_result_part(
+        self, recipient: str, outgoing: OutgoingMessage, part: int, reply_to: str | None,
+    ) -> bool:
+        outgoing, chunks = self._format_result(outgoing)
+        if part < len(chunks):
+            async with self._recipient_locks[recipient]:
+                await self._send_result_text(
+                    recipient, outgoing, chunks[part], part == len(chunks) - 1, reply_to,
+                )
+        elif part < len(chunks) + len(outgoing.images):
+            await self.send_image_notification(recipient, outgoing.images[part - len(chunks)])
+        return part + 1 >= len(chunks) + len(outgoing.images)
 
     async def _run(self) -> None:
         delay = 1.0

@@ -209,10 +209,10 @@ def build_orchestrator(
     tools.register(GitHubTool(), authorized_agents={"github", "control-plane"})
     github_agent = GitHubAgent(tools)
     agents.register(github_agent)
-    tools.register(TerraQuakeTool(), authorized_agents={"terraquake", "control-plane"})
-    terraquake_agent = TerraQuakeAgent(tools)
     google_agent = GoogleWorkspaceAgent(approvals)
     agents.register(google_agent)
+    tools.register(TerraQuakeTool(), authorized_agents={"terraquake", "control-plane"})
+    terraquake_agent = TerraQuakeAgent(tools)
     agents.register(terraquake_agent)
     tools.register(UsgsTool(), authorized_agents={"usgs", "control-plane"})
     usgs_agent = UsgsAgent(tools)
@@ -325,9 +325,9 @@ def configured_karakeep_settings() -> KarakeepSettings | None:
 
 def create_app() -> FastAPI:
     orchestrator = build_orchestrator(configured_seerr_client(), configured_karakeep_client())
+    google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
 
     @asynccontextmanager
-    google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seerr_store: PostgresSeerrConfigurationStore | None = None
         karakeep_store: PostgresKarakeepConfigurationStore | None = None
@@ -521,6 +521,8 @@ def create_app() -> FastAPI:
                 runtime_for=agent_channels.runtime,
             )
             conversation_agent.bridge_enabled = bridge.enabled
+            bridge.execute_prepared = orchestrator.execute_prepared
+            orchestrator.defer_skill = bridge_store.enqueue_skill
             if orchestrator.skill_sessions:
                 orchestrator.skill_sessions.bridge_commands = bridge.enabled
         app.state.conversation_bridge = bridge
@@ -584,14 +586,15 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
-            await app.state.minions.close()
             if bridge:
                 await bridge.close()
+                orchestrator.defer_skill = None
                 conversation_agent.bridge_store = None
                 conversation_agent.bridge_enabled = None
                 if orchestrator.skill_sessions:
                     orchestrator.skill_sessions.bridge_commands = None
             await conversation_worker.stop()
+            await app.state.minions.close()
             if images:
                 await images.stop()
             if orchestrator.interaction_memory:
@@ -657,8 +660,10 @@ def create_app() -> FastAPI:
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
     native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
     app.state.native_tools = native
-    app.state.minions = MinionDispatcher({"local": LocalExecutor(native)})
-    install_minion_routes(app, app.state.minions, native)
+    minions = MinionDispatcher({"local": LocalExecutor(native)})
+    app.state.minions = minions
+    orchestrator.bind_minions(minions)
+    install_minion_routes(app, minions, native)
     install_memory_routes(app, MemoryManager())
     install_usenet_routes(app, orchestrator)
     install_skill_routes(app, orchestrator)
@@ -842,12 +847,12 @@ def create_app() -> FastAPI:
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(os.getenv("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,
+            "google.workspace": isinstance(google_agent, GoogleWorkspaceAgent)
+            and (google_agent.google.directory / "client").is_file(),
             TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,
             "usenet.downloads": app.state.usenet_configured,
             "antigravity.assistant": orchestrator.antigravity_queue.available,  # type: ignore[attr-defined]
-            "google.workspace": isinstance(google_agent, GoogleWorkspaceAgent)
-            and (google_agent.google.directory / "client").is_file(),
             "codex.assistant": orchestrator.codex_queue.available,  # type: ignore[attr-defined]
         }
         return [
@@ -1184,23 +1189,29 @@ def create_app() -> FastAPI:
         orchestrator: Orchestrator = app.state.orchestrator
         approval = orchestrator.approvals.approve(approval_id)  # type: ignore[attr-defined]
         await orchestrator.approvals.flush()  # type: ignore[attr-defined]
-        if (
-            approval.tool_name in {"seerr.create_request", "seerr.api_write"}
-            and orchestrator.seerr_agent  # type: ignore[attr-defined]
-        ):
-            await orchestrator.seerr_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.tool_name == "karakeep.create_bookmark" and orchestrator.karakeep_agent:  # type: ignore[attr-defined]
-            await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
-            await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
-        if approval.agent_name == "memory" and approval.tool_name in {
-            "memory.remember", "memory.update",
-        if approval.agent_name == "google" and isinstance(google_agent, GoogleWorkspaceAgent):
-            await google_agent.approve_operation(approval)
-        } and "_conversation" in approval.parameters:
-            memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
-            if isinstance(memory_agent, MemoryAgent):
-                await memory_agent.approve_operation(approval)
+
+        async def execute_approved() -> dict[str, object]:
+            if (
+                approval.tool_name in {"seerr.create_request", "seerr.api_write"}
+                and orchestrator.seerr_agent  # type: ignore[attr-defined]
+            ):
+                await orchestrator.seerr_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.tool_name == "karakeep.create_bookmark" and orchestrator.karakeep_agent:  # type: ignore[attr-defined]
+                await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.agent_name == "google" and isinstance(google_agent, GoogleWorkspaceAgent):
+                await google_agent.approve_operation(approval)
+            if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
+                await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
+            if approval.agent_name == "memory" and approval.tool_name in {
+                "memory.remember", "memory.update",
+            } and "_conversation" in approval.parameters:
+                memory_agent = orchestrator.registry.get("memory")  # type: ignore[attr-defined]
+                if isinstance(memory_agent, MemoryAgent):
+                    await memory_agent.approve_operation(approval)
+            return {}
+
+        if approval.agent_name in {"seerr", "karakeep", "google", "usenet", "memory"}:
+            await minions.run_skill(approval.tool_name, execute_approved)
         return orchestrator.approvals.get(approval_id)  # type: ignore[attr-defined,no-any-return]
 
     @app.post("/api/v1/approvals/{approval_id}/reject", response_model=ApprovalRequest)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 from collections import deque
+from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -21,6 +22,8 @@ class LocalExecutor:
         self.tools = tools
 
     async def execute(self, job: MinionJob) -> dict[str, Any]:
+        if job.call is None or job.context is None:
+            raise ValueError("Missing native tool invocation")
         result = await self.tools.execute(job.call, job.context, job.approval_id)
         return result.model_dump(mode="json")
 
@@ -59,6 +62,37 @@ class MinionDispatcher:
     ) -> MinionJob:
         if target not in self.targets:
             raise ValueError("Unknown configured target")
+        job = self._submit(call.name, target, self.targets[target].execute,
+                           call.model_copy(deep=True), context.model_copy(deep=True), approval_id)
+        return job.model_copy(deep=True)
+
+    async def run_skill(
+        self, capability: str, execute: Callable[[], Awaitable[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        failure: Exception | None = None
+
+        async def run(_: MinionJob) -> dict[str, Any]:
+            nonlocal failure
+            try:
+                return await execute()
+            except Exception as error:
+                failure = error
+                raise
+
+        job = self._submit(capability, "local", run, skill=True)
+        await self.tasks[job.id]
+        if failure is not None:
+            raise failure
+        if job.result is None:
+            raise RuntimeError("Minion execution did not complete")
+        return job.result
+
+    def _submit(
+        self, task_name: str, target: str,
+        execute: Callable[[MinionJob], Awaitable[dict[str, Any]]],
+        call: FunctionCall | None = None, context: CallContext | None = None,
+        approval_id: UUID | None = None, *, skill: bool = False,
+    ) -> MinionJob:
         if len(self.tasks) >= self.capacity:
             raise RuntimeError("Dispatcher capacity reached")
         mythology, name = secrets.choice(
@@ -73,15 +107,15 @@ class MinionDispatcher:
         job = MinionJob(
             name=f"{name}-{secrets.token_hex(4)}",
             mythology=mythology,
-            task=call.name,
+            task=task_name,
             target=target,
-            call=call.model_copy(deep=True),
-            context=context.model_copy(deep=True),
+            call=call,
+            context=context,
             approval_id=approval_id,
         )
         self.jobs[job.id] = job
         self._emit(job)
-        task = asyncio.create_task(self._run(job))
+        task = asyncio.create_task(self._run(job, execute, skill=skill))
         self.tasks[job.id] = task
         task.add_done_callback(lambda _: self.tasks.pop(job.id, None))
         # Retain only a bounded history; active jobs are never evicted.
@@ -90,15 +124,20 @@ class MinionDispatcher:
                 break
             if key not in self.tasks:
                 del self.jobs[key]
-        return job.model_copy(deep=True)
+        return job
 
-    async def _run(self, job: MinionJob) -> None:
+    async def _run(
+        self, job: MinionJob, execute: Callable[[MinionJob], Awaitable[dict[str, Any]]],
+        *, skill: bool,
+    ) -> None:
         try:
             async with asyncio.timeout(self.timeout), self._slots:
                 job.state = "running"
                 self._emit(job)
-                job.result = await self.targets[job.target].execute(job)
-                job.state = "completed"
+                job.result = await execute(job)
+                job.state = (
+                    "failed" if skill and job.result.get("status") == "failed" else "completed"
+                )
         except asyncio.CancelledError:
             job.state = "cancelled"
         except Exception:

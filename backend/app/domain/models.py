@@ -79,6 +79,7 @@ class IncomingMessage(BaseModel):
     content: str = Field(min_length=1, max_length=20_000)
     required_capabilities: list[str] = Field(default_factory=list)
     received_at: datetime = Field(default_factory=utcnow)
+    provider_message_id: str | None = None
 
 
 class ReactionOption(BaseModel):

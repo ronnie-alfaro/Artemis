@@ -329,7 +329,10 @@ class GoogleWorkspaceAgent:
                 pending = self.approvals.pending_for_conversation(
                     message.conversation_id, agent_name="google"
                 )
-                if len(pending) != 1:
+                if (
+                    len(pending) != 1
+                    or str(pending[0].id) != request.context.get("google_approval_id")
+                ):
                     raise GoogleError("Este chat no tiene una única operación de Google pendiente.")
                 if text.casefold() in CANCEL:
                     self.approvals.reject(pending[0].id)

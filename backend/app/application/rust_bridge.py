@@ -7,7 +7,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 import asyncpg
@@ -27,7 +27,14 @@ from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
 from app.domain.image_reply import IMAGE_REPLY_CAPABILITY, IMAGE_REPLY_SKILL, ImageReply
-from app.domain.models import Channel, ChatResponse, IncomingMessage, utcnow
+from app.domain.models import (
+    Channel,
+    ChatResponse,
+    ExecutionPlan,
+    IncomingMessage,
+    OutgoingMessage,
+    utcnow,
+)
 from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.infrastructure.conversation_bridge import (
     OUTBOX_IMAGE,
@@ -130,6 +137,9 @@ class RustBridge:
         self.controllers = controllers
         self.runtime_for = runtime_for
         self.handle = handle
+        self.execute_prepared: Callable[
+            [IncomingMessage, ExecutionPlan, dict[str, str]], Awaitable[ChatResponse]
+        ] | None = None
         self.pending_approvals = pending_approvals
         self.context_token = os.getenv("ARTEMIS_CONTEXT_TOKEN", "")
         context_store = getattr(store, "context", None)
@@ -166,7 +176,8 @@ class RustBridge:
 
     def start(self) -> None:
         self.tasks = [
-            *(asyncio.create_task(self._loop(self.process_turn)) for _ in range(4)),
+            *(asyncio.create_task(self._loop(self.process_model)) for _ in range(4)),
+            *(asyncio.create_task(self._loop(self.process_skill)) for _ in range(4)),
             asyncio.create_task(self._loop(self.deliver)),
         ]
 
@@ -204,8 +215,14 @@ class RustBridge:
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return {}
 
-    async def process_turn(self) -> bool:
-        row = await self.store.claim()
+    async def process_model(self) -> bool:
+        return await self.process_turn("model")
+
+    async def process_skill(self) -> bool:
+        return await self.process_turn("skill")
+
+    async def process_turn(self, queue: Literal["model", "skill"] | None = None) -> bool:
+        row = await self.store.claim(queue) if queue else await self.store.claim()
         if row is None:
             return False
         try:
@@ -214,7 +231,10 @@ class RustBridge:
             if row["phase"] == "executing":
                 await self.store.finish(row, UNCERTAIN, row["provider"])
             elif row["phase"] == "skill":
-                await self._skill(row, payload, observations)
+                if direct := payload.get("direct"):
+                    await self._direct_skill(row, direct)
+                else:
+                    await self._skill(row, payload, observations)
             else:
                 await self._model(row, payload, observations)
         except asyncio.CancelledError:
@@ -356,6 +376,40 @@ class RustBridge:
                 logger.warning("No se pudieron guardar las métricas de contexto")
         return outcome
 
+    async def _direct_skill(self, row: asyncpg.Record, direct: dict[str, Any]) -> None:
+        runtime = self.runtime(row)
+        if runtime is None or not await runtime.recipient_for_conversation(row["conversation"]):
+            await self.store.finish(row, BASIC, None)
+            return
+        message = IncomingMessage.model_validate(direct["message"])
+        plan = ExecutionPlan.model_validate(direct["plan"])
+        allowed = await runtime.capabilities()
+        if any(node.capability not in allowed for node in plan.nodes):
+            await self.store.finish(row, "Esa habilidad ya no está asignada al bot.", None)
+            return
+        if self.execute_prepared is None:
+            await self.store.finish(row, BASIC, None)
+            return
+        if not await self.store.checkpoint(row, "executing", decision=json.loads(row["decision"])):
+            return
+        channel = message.channel.model_copy(update={"allowed_capabilities": allowed})
+        try:
+            response = await asyncio.wait_for(
+                self.execute_prepared(
+                    message.model_copy(update={"channel": channel}), plan, direct["context"],
+                ), timeout=105,
+            )
+        except TimeoutError:
+            await self.store.finish(row, UNCERTAIN, None)
+            return
+        if response.message.deferred:
+            await self.store.finish(row, "", None)
+            return
+        await self.store.finish(
+            row, response.message.content, None, outgoing=response.message,
+            reply_to=message.provider_message_id,
+        )
+
     async def _skill(
         self, row: asyncpg.Record, payload: TurnPayload, observations: list[dict[str, str]],
     ) -> None:
@@ -484,6 +538,19 @@ class RustBridge:
         )
         if runtime is None or recipient is None:
             await self.store.postpone_delivery(row)
+            return True
+        if encoded := row.get("outgoing"):
+            result = json.loads(encoded)
+            outgoing = OutgoingMessage.model_validate(result["message"])
+            part = row["next_chunk"]
+            done = await asyncio.wait_for(
+                runtime.send_result_part(recipient, outgoing, part, result.get("reply_to")),
+                timeout=42,
+            )
+            await self.store.delivery_progress(row, part + 1, done)
+            return True
+        if not row["reply"] and not row.get("image"):
+            await self.store.delivery_progress(row, 0, True)
             return True
         image = OUTBOX_IMAGE.validate_json(row["image"]) if row.get("image") else None
         if image is not None and not isinstance(image, list):

@@ -123,7 +123,10 @@ class SkillSessionRouter:
             if text.startswith("google ") or (pending and text in {"confirmo", "cancelar"}):
                 return message.model_copy(update={
                     "required_capabilities": [GOOGLE_CAPABILITY],
-                }), {"google_direct_chat": "true"}
+                }), {
+                    "google_direct_chat": "true",
+                    "google_approval_id": str(pending[0].id) if len(pending) == 1 else "",
+                }
         available = self._available(message)
         if message.channel.natural_conversation and "reminders" in available:
             text = message.content.strip()

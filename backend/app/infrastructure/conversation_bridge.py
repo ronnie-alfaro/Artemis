@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
+from app.domain.models import ExecutionPlan, IncomingMessage, OutgoingMessage
 from app.infrastructure.context_store import SCHEMA, ContextStore
 
 OutboxImage = ImageReply | ChartReply | list[ImageReply]
@@ -76,6 +77,7 @@ class BridgeStore:
                 lease uuid, delivered_at timestamptz
             );
             ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS image jsonb;
+            ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS outgoing jsonb;
         """)
 
         await self.pool.execute(SCHEMA)
@@ -99,20 +101,53 @@ class BridgeStore:
             VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO NOTHING
         """, id, channel, bot, conversation, json.dumps(payload))
 
-    async def claim(self) -> asyncpg.Record | None:
+    async def enqueue_skill(
+        self, message: IncomingMessage, plan: ExecutionPlan, context: dict[str, str],
+    ) -> bool:
+        if not message.channel.agent_name:
+            return False
+        payload = {
+            "text": message.content,
+            "direct": {
+                "message": message.model_dump(mode="json"),
+                "plan": plan.model_dump(mode="json"),
+                "context": context,
+            },
+        }
+        await self.pool.execute("""
+            INSERT INTO bridge_turns (id, channel, bot, conversation, payload, phase, decision)
+            VALUES ($1, $2, $3, $4, $5::jsonb, 'skill', $6::jsonb)
+            ON CONFLICT (id) DO NOTHING
+        """, message.id, message.channel.name, message.channel.agent_name,
+            message.conversation_id, json.dumps(payload),
+            json.dumps({"capability": plan.nodes[0].capability}))
+        return True
+
+    async def claim(
+        self, queue: Literal["model", "skill"] | None = None,
+    ) -> asyncpg.Record | None:
         return await self.pool.fetchrow("""
             UPDATE bridge_turns AS t SET lease=$1, lease_until=now()+interval '9 minutes'
             WHERE t.id = (
                 SELECT q.id FROM bridge_turns AS q
                 WHERE q.phase <> 'done' AND (q.lease_until IS NULL OR q.lease_until <= now())
+                  AND ($2::text IS NULL OR (
+                    CASE WHEN $2 = 'model' THEN q.phase = 'model'
+                         ELSE q.phase IN ('skill', 'executing') END
+                  ))
                   AND NOT EXISTS (
                     SELECT 1 FROM bridge_turns AS p
                     WHERE (p.channel,p.bot,p.conversation)=(q.channel,q.bot,q.conversation)
                       AND p.ordinal < q.ordinal AND p.phase <> 'done'
+                      AND ($2 IS NULL OR (
+                        CASE WHEN $2 = 'model' THEN p.phase = 'model'
+                             ELSE p.phase IN ('skill', 'executing')
+                                  AND p.decision->>'capability' = q.decision->>'capability' END
+                      ))
                   )
                 ORDER BY q.ordinal LIMIT 1 FOR UPDATE OF q SKIP LOCKED
             ) RETURNING t.*
-        """, uuid4())
+        """, uuid4(), queue)
 
     async def release_unstarted(self, row: asyncpg.Record) -> None:
         await self.pool.execute("""
@@ -138,19 +173,26 @@ class BridgeStore:
         self, row: asyncpg.Record, reply: str, provider: str | None,
         *, context_results: list[dict[str, str]] | None = None,
         image: OutboxImage | None = None,
+        outgoing: OutgoingMessage | None = None, reply_to: str | None = None,
     ) -> None:
+        result = (
+            json.dumps({"message": outgoing.model_dump(mode="json"), "reply_to": reply_to})
+            if outgoing is not None else None
+        )
         await self.pool.execute("""
             WITH completed AS (
                 UPDATE bridge_turns SET phase='done', reply=$3, provider=$4,
                     payload=payload - ARRAY['image_context', 'approval_ids', 'skills',
-                                            'assigned_skills', 'persona', 'persona_core'],
+                                            'assigned_skills', 'persona', 'persona_core', 'direct'],
                     observations='[]'::jsonb, context_results=$5::jsonb,
                     decision=NULL, lease=NULL, lease_until=NULL
                 WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id
             )
-            INSERT INTO bridge_outbox (turn_id, image) SELECT id, $6::jsonb FROM completed
+            INSERT INTO bridge_outbox (turn_id, image, outgoing)
+            SELECT id, $6::jsonb, $7::jsonb FROM completed
         """, row["id"], row["lease"], reply, provider, json.dumps(context_results or []),
-            OUTBOX_IMAGE.dump_json(image).decode() if image is not None else None)
+            OUTBOX_IMAGE.dump_json(image).decode() if image is not None else None,
+            result)
 
     async def history(self, row: asyncpg.Record) -> list[dict[str, str]]:
         previous = await self.pool.fetch("""
@@ -185,7 +227,8 @@ class BridgeStore:
 
     async def last_provider(self, channel: str, bot: str) -> str | None:
         provider: str | None = await self.pool.fetchval("""
-            SELECT provider FROM bridge_turns WHERE channel=$1 AND bot=$2 AND phase='done'
+            SELECT provider FROM bridge_turns
+            WHERE channel=$1 AND bot=$2 AND phase='done' AND provider IS NOT NULL
             ORDER BY ordinal DESC LIMIT 1
         """, channel, bot)
         return provider
@@ -214,6 +257,7 @@ class BridgeStore:
             UPDATE bridge_outbox SET next_chunk=$3,
                 delivered_at=CASE WHEN $4 THEN now() ELSE NULL END,
                 image=CASE WHEN $4 THEN NULL ELSE image END,
+                outgoing=CASE WHEN $4 THEN NULL ELSE outgoing END,
                 due_at=now(), lease=NULL
             WHERE turn_id=$1 AND lease=$2
         """, row["turn_id"], row["lease"], count, done)

@@ -18,8 +18,8 @@ class MinionJob(BaseModel):
     state: Literal["pending", "running", "completed", "failed", "cancelled"] = "pending"
     task: str = Field(max_length=240)
     target: str
-    call: FunctionCall = Field(exclude=True)
-    context: CallContext = Field(exclude=True)
+    call: FunctionCall | None = Field(default=None, exclude=True)
+    context: CallContext | None = Field(default=None, exclude=True)
     approval_id: UUID | None = Field(default=None, exclude=True)
     result: dict[str, Any] | None = Field(default=None, exclude=True)
 
