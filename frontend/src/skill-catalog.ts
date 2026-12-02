@@ -26,7 +26,7 @@ export const skillCatalog: Skill[] = [
     ]},
     capabilities: [
       { title: "Combinar lugar y fecha", description: "Acota la búsqueda por magnitud y fechas en UTC.", icon: "clock" },
-      { title: "Explorar por zona", description: "Filtra epicentros dentro de un país o por radio desde una ciudad o coordenadas.", icon: "search" },
+      { title: "Explorar por zona", description: "Consulta Costa Rica y su costa, otros países o un radio desde una ciudad o coordenadas.", icon: "search" },
       { title: "Consultar un evento", description: "Revisa intensidad, profundidad, alertas y productos cuando USGS los publica.", icon: "skills" },
     ],
   },

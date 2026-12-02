@@ -73,7 +73,8 @@ async def test_country_excludes_offshore_epicenters_and_fetches_more_results(mon
         return httpx.Response(200, json={"features": records})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        result = await search(Query(place="Costa Rica", min_magnitude=3, limit=1), client, NOW)
+        query = Query(place="Costa Rica", land_only=True, min_magnitude=3, limit=1)
+        result = await search(query, client, NOW)
     assert page_requests == ["1", "3"]
     assert [item.id for item in result.events] == ["inside1"]
     response = format_result(result)
@@ -118,3 +119,38 @@ async def test_agent_passes_structured_filters_to_read_only_tool():
     assert call.input["place"] == "chile"
     assert call.input["limit"] == 3
     assert "eventpage/us1" in response.result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("command", "expected_start", "status"),
+    [
+        ("Últimos 5 sismos en Costa Rica", "2000-01-01T00:00:00.000+00:00", 200),
+        ("Sismos en Costa Rica ayer", "2026-11-30T00:00:00.000+00:00", 204),
+    ],
+)
+async def test_costa_rica_includes_coast_and_preserves_explicit_period(
+    command, expected_start, status,
+):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        requests.append(request)
+        assert params["format"] == "geojson"
+        assert params["starttime"] == expected_start
+        assert float(params["minlatitude"]) == 8
+        assert float(params["maxlatitude"]) == 11.3
+        assert float(params["minlongitude"]) == -86
+        assert float(params["maxlongitude"]) == -82.5
+        return (
+            httpx.Response(200, json={"features": [event("offshore", -85.5, 8.1)]})
+            if status == 200 else httpx.Response(204)
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await search(query_from_text(command, NOW), client, NOW)
+    assert len(requests) == 1
+    assert result.label == "Costa Rica y alrededores"
+    assert [item.id for item in result.events] == (["offshore"] if status == 200 else [])
+    assert query_from_text("Sismos en Costa Rica solo en tierra", NOW).land_only
