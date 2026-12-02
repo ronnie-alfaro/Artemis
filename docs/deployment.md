@@ -1,59 +1,68 @@
-# Production deployment
+# Despliegue de Artemis
 
-Artemis is designed to run as one private Compose stack. The web interface is bound to `127.0.0.1` by default; do not publish the API or PostgreSQL ports. For remote operator access, put only the web service behind an authenticated TLS reverse proxy or a private VPN.
+El Compose principal está diseñado para una instalación privada. La web se
+enlaza a `127.0.0.1`. Para acceso remoto, publica la web mediante un proxy TLS
+autenticado o una VPN. PostgreSQL, OpenBao y la API se conectan por las redes
+privadas de Compose.
 
-## Install on a new machine
+## Preparar una instalación nueva
 
-Install Docker Engine with the Compose plugin, clone this repository, then create the production environment file:
+Instala Docker con Compose y copia `.env.example` a `.env`. Configura
+`ARTEMIS_AUTH_ORIGIN` con el origen HTTPS del panel, sin ruta. Configura
+`ARTEMIS_OPENBAO_ENABLED=true` para usar OpenBao Transit. Mantén los valores
+de autenticación fuera de `.env`.
 
-```bash
-cp .env.production.example .env.production
-sudo install -d -m 0700 /var/lib/artemis-postgres
-sudo sh -ec 'umask 077; set -C; openssl rand -base64 36 > /var/lib/artemis-postgres/password; chown 10001 /var/lib/artemis-postgres/password; chmod 0400 /var/lib/artemis-postgres/password'
-openssl rand -base64 32       # ARTEMIS_ADMIN_TOKEN
-openssl rand -base64 32 | tr '+/' '-_'  # ARTEMIS_CONFIG_ENCRYPTION_KEY
-```
-
-Set the generated administrator and encryption values in `.env.production`, along with the WhatsApp agent token created inside WhatsApp. The encryption key is required to read locally encrypted Seerr and Karakeep credentials after a restart: retain it in the host secret manager or encrypted password vault. Losing or replacing it intentionally makes previously stored skill credentials unreadable; configure the skills again in that case.
-
-Start the stack:
-
-```bash
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml up -d --build
-```
-
-Open `http://127.0.0.1:8080`, enter `ARTEMIS_ADMIN_TOKEN`, then configure Seerr or Karakeep from **Skills**. Each key is encrypted in PostgreSQL and is never returned to the browser after saving. Bind its capability to the WhatsApp agent only after **Test connection** succeeds.
-
-## Verify before use
+Sigue la sección de preparación del [README](../README.md) para crear el archivo
+de contraseña de PostgreSQL y la red externa requerida. En una base existente,
+conserva la contraseña vigente en el archivo. Inicializa OpenBao y prepara el
+usuario administrador antes de iniciar la API.
 
 ```bash
-curl http://127.0.0.1:8080/api/v1/health
-curl http://127.0.0.1:8080/api/v1/ready
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml ps
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml logs --tail=100 artemis-api
+sudo python3 scripts/openbao_setup.py prepare
+docker compose up -d postgres openbao
+sudo python3 scripts/openbao_setup.py bootstrap
+docker compose build artemis-api
+docker compose run --rm --no-deps artemis-api python -m app.infrastructure.operator_auth
+docker compose up -d --build --wait
 ```
 
-Check the WhatsApp agent status in the authenticated UI. Send a normal greeting first; it must receive the configured status response. Then make one read-only Seerr search or Karakeep connection test and verify that selecting a Seerr title or saving a Karakeep link produces an approval before any write is created.
+El comando de aprovisionamiento solicita la contraseña del operador en una
+terminal interactiva. Abre el origen HTTPS configurado e inicia sesión. Guarda
+los tokens de los canales y las credenciales de las integraciones desde la
+consola. Prueba cada conexión antes de asignar una habilidad. Para migrar
+credenciales de una instalación anterior, consulta [OpenBao](openbao.md).
 
-## Backup and recovery
-
-Back up PostgreSQL and `.env.production` together. The database contains durable WhatsApp inbox/idempotency state, approval/audit records, and encrypted Seerr/Karakeep credentials; `.env.production` contains the key required to decrypt those credentials.
+## Verificar el despliegue
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.production.yml exec -T postgres pg_dump -U artemis artemis > artemis-$(date +%F).sql
+curl -fsS http://127.0.0.1:8080/api/v1/health
+curl -fsS http://127.0.0.1:8080/api/v1/ready
+docker compose ps
+docker compose logs --tail=100 artemis-api
 ```
 
-Test restoration on an isolated host before relying on a backup. Do not copy a production database or `.env.production` into source control.
+Ajusta el puerto si cambiaste `WEB_PORT`. Desde la consola autenticada,
+verifica el estado de cada bot. Envía un mensaje normal al canal configurado,
+ejecuta una consulta de solo lectura y verifica que los cambios que requieran
+confirmación queden pendientes hasta su aprobación.
 
-## PostgreSQL password file
+## Respaldo y recuperación
 
-Compose mounts the existing password file as `/run/secrets/postgres_password`
-for the API and PostgreSQL. Set `ARTEMIS_POSTGRES_PASSWORD_PATH` to use a
-different host file. Back it up separately from the database alongside the
-installation's recovery material. The API only accepts direct `DATABASE_URL`
-configuration when no password file is configured.
+Respalda PostgreSQL, el almacenamiento de OpenBao y el volumen de aplicación.
+Conserva el material de recuperación, la contraseña de PostgreSQL y las copias
+de los archivos de servicio en almacenamiento restringido. Verifica una
+restauración en un entorno aislado.
 
-For an existing database, put its current password in the file. PostgreSQL's
-`POSTGRES_PASSWORD_FILE` initializes a new cluster and does not rotate the
-password on an existing volume. An already running PostgreSQL container
-retains its original Docker environment until it is recreated.
+```bash
+umask 077
+docker compose exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "artemis-$(date +%F).dump"
+```
+
+Compose monta el archivo de contraseña como `/run/secrets/postgres_password`
+para la API y PostgreSQL. Usa `ARTEMIS_POSTGRES_PASSWORD_PATH` para indicar
+otro archivo del host. En una ejecución independiente de Compose, la API
+admite `DATABASE_URL` cuando no se configura el archivo.
+
+`POSTGRES_PASSWORD_FILE` inicializa una base nueva. Para una base existente
+usa la contraseña actual o coordina una rotación explícita del rol. Un
+contenedor en marcha conserva su configuración inicial hasta que se recree.

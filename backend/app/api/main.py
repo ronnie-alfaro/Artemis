@@ -437,7 +437,8 @@ def create_app() -> FastAPI:
                       if provider == "telegram" else HttpWhatsAppClient(settings))
 
             async def profile_key() -> str:
-                assert directory is not None
+                if directory is None:
+                    raise RuntimeError("El directorio de agentes no está disponible.")
                 return directory.key(await directory.resolve(provider, connection.agent_name))
 
             return WhatsAppAgentRuntime(

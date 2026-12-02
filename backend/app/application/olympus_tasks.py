@@ -121,8 +121,11 @@ class OlympusTasks:
         if source == "conversation":
             args += (UNCERTAIN, BASIC)
         if identifier is None:
-            query = f"""
-                WITH rows AS ({query}), ranked AS (
+            # The inner query is selected from the fixed module templates above.
+            page_parameter = str(len(args) + 1)
+            args += (PAGE_SIZE,)
+            query = "".join((
+                "WITH rows AS (", query, """), ranked AS (
                     SELECT id, channel, agent, created_at, state, category,
                         left(request, 2048) AS request,
                         count(*) OVER (PARTITION BY category) AS total,
@@ -131,9 +134,9 @@ class OlympusTasks:
                         ) AS position
                     FROM rows
                 )
-                SELECT * FROM ranked WHERE position <= {PAGE_SIZE}
-                ORDER BY created_at DESC, id DESC
-            """
+                SELECT * FROM ranked WHERE position <= $""", page_parameter,
+                " ORDER BY created_at DESC, id DESC",
+            ))
         return [{"source": source, **dict(row)} for row in await self.pool.fetch(query, *args)]
 
     async def snapshot(self, prefix: str) -> dict[str, Any]:
