@@ -29,6 +29,7 @@ from app.domain.models import (
 from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
+from app.infrastructure.piper_tts import VOICE_INSTRUCTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,11 @@ class ConversationAgent:
             AgentCapability(
                 name="assistant.conversation",
                 description="Conversa y utiliza las habilidades asignadas",
-            )
+            ),
+            AgentCapability(
+                name="assistant.voice",
+                description="Responde con la voz local de Artemis cuando el usuario lo solicita",
+            ),
         ],
     )
 
@@ -106,6 +111,7 @@ class ConversationAgent:
                     message.conversation_id, {
                         "text": message.content,
                         "received_at": message.received_at.isoformat(),
+                        "audio_input": message.audio_input,
                         "image_context": message.image_context,
                         "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
@@ -121,6 +127,9 @@ class ConversationAgent:
                     agent_name="conversation", content="",
                     metadata={"execution_id": str(request.execution_id), "deferred": "true"},
                 ))
+            persona = message.channel.assistant_persona or DEFAULT_PERSONA
+            if message.channel.name == "whatsapp":
+                persona += "\n\n" + VOICE_INSTRUCTIONS
             self.queue.submit(
                 message.id,
                 message.conversation_id,
@@ -128,10 +137,11 @@ class ConversationAgent:
                 (message.content + "\n\n" + message.image_context)
                 if message.image_context else message.content,
                 "assistant",
-                persona=message.channel.assistant_persona or DEFAULT_PERSONA,
+                persona=persona,
                 agent_name=message.channel.agent_name,
                 skills=await self.catalog_for(message, message.channel.allowed_capabilities),
                 greeting=message.channel.assistant_greeting or "",
+                audio_input=message.audio_input,
                 approval_ids=[
                     str(approval.id)
                     for approval in self.approvals.pending_for_conversation(message.conversation_id)

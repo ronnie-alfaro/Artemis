@@ -42,6 +42,7 @@ from app.infrastructure.conversation_bridge import (
     TurnPayload,
 )
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.piper_tts import VOICE_INSTRUCTIONS, engine, voice_reply
 from app.infrastructure.service_secrets import service_secret
 
 logger = logging.getLogger(__name__)
@@ -81,7 +82,8 @@ INSTRUCTIONS = (
     "comando «recordar automáticamente » seguido de una cita textual breve del mensaje actual. "
     "Las presentaciones, preferencias de trato y elogios comunes ya se detectan automáticamente. "
     "Omite secretos, datos sensibles, preguntas, órdenes, inferencias y detalles pasajeros. "
-    "Hazlo como máximo una vez por turno y continúa con la respuesta natural."
+    "Hazlo como máximo una vez por turno y continúa con la respuesta natural. "
+    + VOICE_INSTRUCTIONS
 )
 
 
@@ -246,10 +248,10 @@ class RustBridge:
         self, row: asyncpg.Record, payload: TurnPayload, observations: list[dict[str, str]],
     ) -> None:
         runtime = self.runtime(row)
-        if runtime is None:
+        if runtime is None and row["channel"] != "web":
             await self.store.finish(row, BASIC, None)
             return
-        allowed = await runtime.capabilities()
+        allowed = await runtime.capabilities() if runtime else []
         skills = [skill for skill in payload["skills"] if skill["capability"] in allowed]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
@@ -290,10 +292,15 @@ class RustBridge:
                 row, "skill", decision=decision.model_dump(), provider=provider,
             )
         elif decision:
-            await self.store.finish(row, decision.reply, provider, context_results=[
-                {"capability": item["capability"], "result": redact(item["result"][:700])}
-                for item in observations
-            ])
+            reply, mode = voice_reply(decision.reply)
+            await self.store.finish(
+                row, reply, provider,
+                voice_mode="text_only" if payload.get("audio_input") and mode == "text" else mode,
+                context_results=[
+                    {"capability": item["capability"], "result": redact(item["result"][:700])}
+                    for item in observations
+                ],
+            )
         else:
             results = "\n\n".join(item["result"] for item in observations)
             await self.store.finish(row, (results + "\n\n" if results else "") + BASIC, None)
@@ -562,8 +569,28 @@ class RustBridge:
             await self.store.delivery_progress(row, 1, True)
             return True
         images = image or []
-        chunks = whatsapp_chunks(row["reply"], 3400)
         count = row["next_chunk"]
+        mode = engine.options.mode(row["channel"], row.get("voice_mode", "text"))
+        text = row["reply"]
+        voice_delivery = row.get("voice_delivery")
+        if not images and text and mode != "text" and voice_delivery is None and count == 0:
+            # An uncertain POST /messages must never be replayed as audio.
+            if not await self.store.reserve_voice_delivery(row):
+                return True
+            voice_delivery = "attempted"
+            try:
+                await runtime.send_voice_reply(recipient, text)
+            except Exception:
+                logger.warning("No se pudo verificar la entrega de voz por WhatsApp")
+            else:
+                if not await self.store.record_voice_delivery(row, voice_only=mode == "voice"):
+                    return True
+                if mode == "voice":
+                    return True
+                voice_delivery = "sent"
+        if voice_delivery == "attempted":
+            text = "No pude verificar el audio. Te lo dejo por escrito.\n\n" + text
+        chunks = whatsapp_chunks(text, 3400)
         total = len(chunks) + len(images)
         if count < len(chunks):
             await asyncio.wait_for(runtime.send_notification(recipient, chunks[count]), timeout=30)

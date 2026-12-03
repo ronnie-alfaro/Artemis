@@ -80,6 +80,7 @@ class IncomingMessage(BaseModel):
     required_capabilities: list[str] = Field(default_factory=list)
     received_at: datetime = Field(default_factory=utcnow)
     provider_message_id: str | None = None
+    audio_input: bool = False
 
 
 class ReactionOption(BaseModel):

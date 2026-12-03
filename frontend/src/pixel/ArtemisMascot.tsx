@@ -3,7 +3,7 @@ import { mountArtemis } from "./engine";
 import type { PersonaMotion } from "./persona-motion";
 import { CELL } from "./sprites";
 
-export function ArtemisMascot({ reduced, motion, reaction }: { reduced: boolean; motion: PersonaMotion; reaction: number }) {
+export function ArtemisMascot({ reduced, motion, reaction, speaking }: { reduced: boolean; motion: PersonaMotion; reaction: number; speaking?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const deer = useRef<HTMLCanvasElement>(null);
@@ -17,7 +17,7 @@ export function ArtemisMascot({ reduced, motion, reaction }: { reduced: boolean;
     }
   }, [motion, reaction, reduced]);
 
-  return <div className="artemis-mascot" data-motion-profile={motion} ref={host} aria-hidden="true">
+  return <div className="artemis-mascot" data-motion-profile={motion} data-speaking={speaking} ref={host} aria-hidden="true">
     <canvas ref={deer} width={CELL} height={CELL}/>
     <span className="mascot-arrow" ref={arrow} hidden/>
     <canvas ref={canvas} width={CELL} height={CELL}/>

@@ -289,6 +289,7 @@ class WhatsAppAgentRuntime:
                     ),
                     content=content, ephemeral_image_context=bool(records),
                     provider_message_id=inbound.id,
+                    audio_input=inbound.type == WhatsAppMessageType.AUDIO,
                     image_context=ImageIngestion.context(records),
                 )
             )
@@ -347,6 +348,16 @@ class WhatsAppAgentRuntime:
             await self._state.save_reaction_menu(
                 self._agent_key, recipient, sent_id, outgoing.reaction_options,
             )
+
+    async def send_voice_reply(self, recipient: str, text: str) -> None:
+        from app.infrastructure.piper_tts import engine
+
+        send = getattr(self._client, "send_voice_attachment", None)
+        if self._channel_name != "whatsapp" or send is None:
+            raise RuntimeError("El canal no admite entrega de audio.")
+        audio = await engine.generate(text, "ogg")
+        async with self._recipient_locks[recipient]:
+            await asyncio.wait_for(send(recipient, audio), timeout=42)
 
     async def send_result(
         self, recipient: str, outgoing: OutgoingMessage, reply_to: str | None = None,

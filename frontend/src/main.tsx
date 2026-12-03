@@ -1,3 +1,4 @@
+import { VoiceChat, VoiceEngine } from "./VoiceEngine";
 import { AccountSignIn, type AccountIdentity } from "./AccountSignIn";
 import { AccountSignup } from "./AccountSignup";
 import { ChannelConfiguration } from "./ChannelConfiguration";
@@ -23,12 +24,16 @@ import "./styles.css";
 import "./skills.css";
 import "./pixel/theme.css";
 
-type View = "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
+type View = "VoiceChat" | "VoiceEngine" | "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string; skill?: "curiosity" };
 type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
+const voiceChatNavigation: NavigationItem = {
+  id: "VoiceChat", label: "Conversación", icon: "channels", path: "conversacion", description: "Chat con Artemis",
+};
 const navigation: NavigationItem[] = [
   { id: "Overview", label: "Inicio", icon: "home", path: "inicio", description: "Tus herramientas, de un vistazo" },
+  voiceChatNavigation,
   { id: "Agents", label: "Agentes", icon: "agents", path: "agentes", description: "Conversaciones y habilidades asignadas" },
   { id: "Persona", label: "PERSONA", icon: "edit", path: "persona", description: "Personalidad de tus agentes" },
   { id: "Skills", label: "Habilidades", icon: "skills", path: "habilidades", description: "Seerr, Karakeep, Usenet, Codex y Antigravity" },
@@ -46,10 +51,11 @@ const webhooksNavigation: NavigationItem = {
 };
 
 const userNavigation = [...navigation, webhooksNavigation].filter(item =>
-  ["Overview", "Agents", "Persona", "Channels", "Tools", "Settings", "Webhooks"].includes(item.id),
+  ["Overview", "VoiceChat", "Agents", "Persona", "Channels", "Tools", "Settings", "Webhooks"].includes(item.id),
 ).map(item => item.id === "Channels" ? { ...item, label: "Conexiones" }
   : item.id === "Tools" ? { ...item, label: "Recordatorios" } : item);
 const adminNavigation = [
+  { id: "VoiceEngine", label: "Voice Engine", icon: "settings", path: "voz", description: "Voz local de Artemis" } satisfies NavigationItem,
   olympusUsers,
   { id: "OlympusTasks", label: "Tareas", icon: "tools", path: "tareas", description: "Colas y seguimiento de errores" } satisfies NavigationItem,
   ...navigation.filter(item => ["Skills", "Brain", "ContextBuilder"].includes(item.id)),
@@ -68,6 +74,7 @@ function readRoute(): Route {
     return { view: section?.id ?? "Olympus" };
   }
   if (path === "webhooks") return { view: "Webhooks" };
+  if (path === "voz") return { view: "VoiceEngine" };
   if (path === "curiosidad") return { view: "Skills", skill: "curiosity" };
   const match = navigation.find(item => item.path === path);
   const view = match?.id ?? "Overview";
@@ -156,6 +163,7 @@ function SignIn({ onAuthenticated }: { onAuthenticated: () => void }) {
   return <main className="sign-in"><div className="login-glow"/><section className="panel"><div className="login-brand"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS</span></div><p className="eyebrow">TUS HERRAMIENTAS, EN UN SOLO LUGAR</p><h1>Bienvenido<br/>a tu panel.</h1><p>Introduce tu clave de acceso para entrar al panel.</p><form onSubmit={event => { event.preventDefault(); void submit(); }}><label>Clave de acceso<input aria-label="Clave de acceso" type="password" required value={token} autoComplete="current-password" onChange={event => setToken(event.target.value)}/></label><button className="primary" disabled={busy || !token.trim()} type="submit">{busy ? "Entrando…" : "Entrar a Artemis"}<Icon name="arrow" size={18}/></button></form>{error && <p role="alert">{error}</p>}</section></main>;
 }
 export function App() {
+  const [speaking, setSpeaking] = useState(false);
   const [route, setRoute] = useState<Route>(readRoute);
   const [preferences, setPreferences] = useState<Preferences>(readPreferences);
   const [authRequired, setAuthRequired] = useState(false);
@@ -213,7 +221,7 @@ export function App() {
   }, []);
   const navigate = (view: View, detail?: string) => {
     const admin = view === "Olympus" || view === "OlympusTasks" || (accountLogin && isAdminView({ view }));
-    const section = (admin ? adminNavigation : [...navigation, webhooksNavigation])
+    const section = (admin ? adminNavigation : [...navigation, webhooksNavigation, ...adminNavigation])
       .find(item => item.id === view)!;
     const path = view === "Olympus" ? "" : `#/${section.path}${detail ? `/${encodeURIComponent(detail)}` : ""}`;
     const base = admin ? "/olympus" : "/";
@@ -234,7 +242,8 @@ export function App() {
       <a href="/">Volver a Artemis</a></main>;
   }
   const mainMenu = accountLogin || isAdmin ? userNavigation : navigation;
-  const adminMenu = isAdmin ? adminNavigation : [];
+  const adminMenu = isAdmin ? adminNavigation : (!accountLogin
+    ? adminNavigation.filter(item => item.id === "VoiceEngine") : []);
   const menu = [...mainMenu, ...adminMenu];
   const view = accountLogin && route.view === "Tools" && route.tool === "webhooks"
     ? "Webhooks" : route.view;
@@ -245,6 +254,8 @@ export function App() {
     <Icon name={item.icon}/><span>{item.label}</span>{view === item.id && <i className="nav-beam"/>}
   </button>;
   const pages: Record<View, ReactNode> = {
+    VoiceChat: <VoiceChat onSpeaking={setSpeaking}/>,
+    VoiceEngine: <VoiceEngine/>,
     Olympus: <Olympus/>,
     OlympusTasks: <OlympusTaskViewer/>,
     Overview: accountLogin ? <AccountOverview health={health} navigate={navigate}/> : <Overview health={health} navigate={navigate}/>,
@@ -261,7 +272,7 @@ export function App() {
     ContextBuilder: <ContextBuilder/>,
     Channels: <Channels onAgents={channel => navigate("Agents", channel)}/>, Settings: <UserSettings preferences={preferences} onChange={setPreferences}/>,
   };
-  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot reduced={preferences.motion === "reduced"} motion={mascot.motion} reaction={mascot.reaction}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Mi espacio</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">
+  return <main className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}><ArtemisMascot speaking={speaking && preferences.motion !== "reduced"} reduced={preferences.motion === "reduced"} motion={mascot.motion} reaction={mascot.reaction}/><a href="#contenido" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById("contenido")?.focus(); }}>Ir al contenido</a><aside className="sidebar"><button className="brand" onClick={() => navigate("Overview")} aria-label="Artemis, ir al inicio"><img src="/images/arty_final.png" alt=""/><span>ARTEMIS<small>Mi espacio</small></span><span className="brand-spark">✦</span></button><span className="nav-caption">EXPLORAR</span><nav aria-label="Navegación principal">
     {mainMenu.map(navButton)}
     {adminMenu.length > 0 && <div className="sidebar-admin" role="group" aria-label="Olympus">
       <div className="sidebar-admin-title"><Icon name="settings" size={13}/><span>Olympus</span></div>

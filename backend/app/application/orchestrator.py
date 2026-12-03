@@ -26,7 +26,7 @@ from app.domain.models import (
 )
 from app.domain.skills import help_target
 
-CHAT_CAPABILITIES = {"assistant.status", "assistant.conversation"}
+CHAT_CAPABILITIES = {"assistant.status", "assistant.conversation", "assistant.voice"}
 
 
 class PlanningError(ValueError):

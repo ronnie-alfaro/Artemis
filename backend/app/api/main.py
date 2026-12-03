@@ -56,6 +56,7 @@ from app.api.operator_auth import (
 )
 from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
+from app.api.speech import router as speech_router
 from app.api.usenet import install_usenet_routes
 from app.api.webhooks import install_webhook_routes, is_webhook_ingest
 from app.application.agent_channels import AgentChannels
@@ -660,6 +661,7 @@ def create_app() -> FastAPI:
     install_operator_auth(app)
     install_olympus(app)
     app.include_router(curiosity_router)
+    app.include_router(speech_router)
     app.include_router(conversation_bridge_router)
     app.include_router(context_builder_router)
     app.state.orchestrator = orchestrator
@@ -716,7 +718,11 @@ def create_app() -> FastAPI:
                     identity = await session_identity(request, store) if store else None
                 except HTTPException as exc:
                     return JSONResponse({"detail": exc.detail}, exc.status_code, headers=headers)
-                if identity is None or identity["role"] != "admin":
+                web_conversation = (
+                    (path == "/api/v1/speech/turns" and request.method == "POST")
+                    or bool(re.fullmatch(r"/api/v1/speech/turns/[0-9a-f-]{36}(?:/audio)?", path))
+                )
+                if identity is None or (identity["role"] != "admin" and not web_conversation):
                     return JSONResponse(
                         status_code=401 if identity is None else 403,
                         content={

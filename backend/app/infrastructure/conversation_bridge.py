@@ -12,6 +12,7 @@ from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.domain.models import ExecutionPlan, IncomingMessage, OutgoingMessage
 from app.infrastructure.context_store import SCHEMA, ContextStore
+from app.infrastructure.piper_tts import StoredReplyMode
 
 OutboxImage = ImageReply | ChartReply | list[ImageReply]
 OUTBOX_IMAGE: TypeAdapter[OutboxImage] = TypeAdapter(OutboxImage)
@@ -22,6 +23,7 @@ DEFAULT_PROVIDERS = ["codex", "agy"]
 class TurnPayload(TypedDict):
     text: str
     received_at: NotRequired[str]
+    audio_input: NotRequired[bool]
     image_context: str
     persona: str
     persona_core: NotRequired[str | None]
@@ -76,6 +78,9 @@ class BridgeStore:
                 due_at timestamptz NOT NULL DEFAULT now(),
                 lease uuid, delivered_at timestamptz
             );
+            ALTER TABLE bridge_turns ADD COLUMN IF NOT EXISTS
+                voice_mode text NOT NULL DEFAULT 'text';
+            ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS voice_delivery text;
             ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS image jsonb;
             ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS outgoing jsonb;
         """)
@@ -174,6 +179,7 @@ class BridgeStore:
         *, context_results: list[dict[str, str]] | None = None,
         image: OutboxImage | None = None,
         outgoing: OutgoingMessage | None = None, reply_to: str | None = None,
+        voice_mode: StoredReplyMode = "text",
     ) -> None:
         result = (
             json.dumps({"message": outgoing.model_dump(mode="json"), "reply_to": reply_to})
@@ -181,18 +187,24 @@ class BridgeStore:
         )
         await self.pool.execute("""
             WITH completed AS (
-                UPDATE bridge_turns SET phase='done', reply=$3, provider=$4,
+                UPDATE bridge_turns SET phase='done', reply=$3, provider=$4, voice_mode=$8,
                     payload=payload - ARRAY['image_context', 'approval_ids', 'skills',
                                             'assigned_skills', 'persona', 'persona_core', 'direct'],
                     observations='[]'::jsonb, context_results=$5::jsonb,
                     decision=NULL, lease=NULL, lease_until=NULL
-                WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id
+                WHERE id=$1 AND lease=$2 AND lease_until > now() RETURNING id, channel
             )
             INSERT INTO bridge_outbox (turn_id, image, outgoing)
-            SELECT id, $6::jsonb, $7::jsonb FROM completed
+            SELECT id, $6::jsonb, $7::jsonb FROM completed WHERE channel <> 'web'
         """, row["id"], row["lease"], reply, provider, json.dumps(context_results or []),
             OUTBOX_IMAGE.dump_json(image).decode() if image is not None else None,
-            result)
+            result, voice_mode)
+
+    async def web_turn(self, owner: str, turn_id: UUID) -> asyncpg.Record | None:
+        return await self.pool.fetchrow("""
+            SELECT phase, reply, voice_mode FROM bridge_turns
+            WHERE channel='web' AND bot=$1 AND id=$2
+        """, owner, turn_id)
 
     async def history(self, row: asyncpg.Record) -> list[dict[str, str]]:
         previous = await self.pool.fetch("""
@@ -248,9 +260,24 @@ class BridgeStore:
                     ORDER BY t.ordinal LIMIT 1 FOR UPDATE OF x SKIP LOCKED
                 ) RETURNING *
             )
-            SELECT pending.*,t.channel,t.bot,t.conversation,t.reply FROM pending
+            SELECT pending.*,t.channel,t.bot,t.conversation,t.reply,t.voice_mode FROM pending
             JOIN bridge_turns t ON t.id=pending.turn_id
         """, uuid4())
+
+    async def reserve_voice_delivery(self, row: asyncpg.Record) -> bool:
+        updated: str = await self.pool.execute("""
+            UPDATE bridge_outbox SET voice_delivery='attempted', due_at=now()+interval '4 minutes'
+            WHERE turn_id=$1 AND lease=$2 AND voice_delivery IS NULL AND delivered_at IS NULL
+        """, row["turn_id"], row["lease"])
+        return updated == "UPDATE 1"
+
+    async def record_voice_delivery(self, row: asyncpg.Record, *, voice_only: bool) -> bool:
+        updated: str = await self.pool.execute("""
+            UPDATE bridge_outbox SET voice_delivery='sent',
+                delivered_at=CASE WHEN $3 THEN now() ELSE NULL END
+            WHERE turn_id=$1 AND lease=$2 AND voice_delivery='attempted'
+        """, row["turn_id"], row["lease"], voice_only)
+        return updated == "UPDATE 1"
 
     async def delivery_progress(self, row: asyncpg.Record, count: int, done: bool) -> None:
         await self.pool.execute("""

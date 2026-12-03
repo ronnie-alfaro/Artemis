@@ -59,7 +59,7 @@ describe("Artemis en español", () => {
   it("shows Spanish navigation and removes executions and approval pages", async () => {
     render(<App/>);
     const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Agentes", "PERSONA", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes"]);
+    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Conversación", "Agentes", "PERSONA", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes", "Voice Engine"]);
     expect(screen.queryByText("Runs")).toBeNull(); expect(screen.queryByText("Approvals")).toBeNull();
     expect(screen.queryByRole("button", { name: "Webhooks" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "Consola de administración", level: 1 })).toBeDefined();

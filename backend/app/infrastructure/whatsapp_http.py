@@ -137,6 +137,31 @@ class HttpWhatsAppClient:
             "image": payload,
         })
 
+    async def send_voice_attachment(self, recipient_id: str, audio: bytes) -> None:
+        filename = "artemis.ogg"
+        mime = "audio/ogg"
+        uploaded = await self._request(
+            "POST", "/media",
+            data={"messaging_product": "whatsapp", "type": mime},
+            files={"file": (filename, audio, mime)},
+        )
+        try:
+            media_id = uploaded.json()["id"]
+            if not isinstance(media_id, str) or not media_id:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise WhatsAppTransportError("WhatsApp no devolvió el identificador de audio") from None
+        response = await self._request("POST", "/messages", json={
+            "messaging_product": "whatsapp", "to": recipient_id, "type": "audio",
+            "audio": {"id": media_id},
+        })
+        try:
+            message_id = response.json()["messages"][0]["id"]
+            if not isinstance(message_id, str) or not message_id:
+                raise ValueError
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise WhatsAppTransportError("No pude verificar el envío del audio") from None
+
     async def _fetch_reply_image(self, image: ImageReply) -> tuple[bytes, str, str]:
         # The public download uses its own client, so WhatsApp credentials never leave Meta.
         data = bytearray()
