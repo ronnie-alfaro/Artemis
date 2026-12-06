@@ -12,12 +12,17 @@ TRANSIT_NAMES = (
     "GITHUB_TOKEN",
     "TMDB_API",
     "TMDB_RAT",
+    "ARTEMIS_SUBSTACK_SESSION",
 )
 _values: dict[str, str] = {}
 
 
 def service_secret(name: str) -> str:
     return _values.get(name) or os.getenv(name) or ""
+
+
+def protected_service_secret(name: str) -> str:
+    return _values.get(name, "")
 
 
 def service_secret_source(name: str) -> str:

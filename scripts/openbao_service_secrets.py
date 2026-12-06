@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
+import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -16,6 +19,7 @@ TRANSIT_NAMES = (
     "GITHUB_TOKEN",
     "TMDB_API",
     "TMDB_RAT",
+    "ARTEMIS_SUBSTACK_SESSION",
 )
 PREFIX = "artemis-bao-v1:"
 CONTEXT_NAME = "ARTEMIS_CONTEXT_TOKEN"
@@ -55,13 +59,13 @@ class ServiceSecrets:
         result = self._transit("decrypt", name, ciphertext=value[len(PREFIX):])
         return base64.b64decode(result["plaintext"], validate=True).decode()
 
-    def write(self, name: str, value: str) -> None:
+    def write(self, name: str, value: str, *, replace: bool = False) -> None:
         directory = self.state / "service-secrets"
         directory.mkdir(mode=0o750, exist_ok=True)
         os.chown(directory, 10001, 10001)
         os.chmod(directory, 0o750)
         path = directory / f"{name}.bao"
-        if path.exists():
+        if path.exists() and not replace:
             if self.read(name) != value:
                 raise ValueError("Ya existe un secreto diferente; la importación no lo sobrescribe.")
             return
@@ -99,12 +103,25 @@ def import_compose(secrets: ServiceSecrets) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("import-compose", "verify"))
+    parser.add_argument("action", choices=("import-compose", "verify", "configure-substack"))
+    parser.add_argument("--handle", help="Usuario público de Substack sin @")
     arguments = parser.parse_args()
     try:
         secrets = ServiceSecrets(state_directory())
         if arguments.action == "import-compose":
             import_compose(secrets)
+        elif arguments.action == "configure-substack":
+            if not arguments.handle or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", arguments.handle):
+                parser.error("Indica --handle con el usuario público de Substack.")
+            if not os.isatty(0):
+                parser.error("Introduce la sesión desde una terminal interactiva.")
+            session = getpass.getpass("Valor de la cookie de sesión de Substack: ").strip()
+            if not re.fullmatch(r"[a-zA-Z0-9.%:_~+=/\-]{1,4096}", session):
+                parser.error("Formato de sesión inesperado.")
+            secrets.write(
+                "ARTEMIS_SUBSTACK_SESSION", json.dumps([arguments.handle, session]), replace=True,
+            )
+            print("Sesión cifrada. Reinicia Artemis API para cargarla.")
         else:
             for name in TRANSIT_NAMES:
                 if (secrets.state / "service-secrets" / f"{name}.bao").exists():

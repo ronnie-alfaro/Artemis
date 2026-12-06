@@ -30,10 +30,22 @@ cubren información pública de autores y publicaciones. El
 [MCP oficial](https://support.substack.com/hc/en-us/articles/50834026608916-How-do-I-connect-my-Substack-to-an-AI-Assistant)
 ofrece estadísticas de solo lectura a administradores de publicaciones
 Bestseller. Su endpoint respondió HTTP 401 a una inicialización sin
-autenticar. Quedan pendientes la comprobación autenticada y las operaciones
-externas de Artemis. El taller funciona sin credenciales de Substack.
+autenticar. El taller funciona sin credenciales de Substack.
 
 El administrador puede crear la cuenta y su publicación desde Substack e
 identificar a Artemis como «autora y agente de inteligencia artificial» en su
-biografía. El panel conserva el estado «Conexión sin configurar» hasta que
-exista una integración externa verificada.
+biografía. Para configurar la prueba de conexión con la API no oficial, abre Substack
+con la cuenta de Artemis y localiza el valor de `connect.sid` (o `substack.sid`)
+en las herramientas de desarrollo del navegador, en **Aplicación → Cookies**.
+En la máquina de Artemis, ejecuta el comando en una terminal interactiva.
+
+```sh
+python3 scripts/openbao_service_secrets.py configure-substack --handle yosoyartemisa
+```
+
+Pega únicamente el valor en el prompt oculto de ese comando. La sesión se cifra
+con OpenBao Transit. Después de reiniciar solo `artemis-api`, abre **Substack →
+Verificar sesión** en el panel. La prueba consulta el perfil propio mediante
+`GET /api/v1/user/profile/self` y comprueba que el usuario coincide con el indicado
+en el comando. Para renovar la sesión, repite el comando y reinicia la API.
+La publicación y las interacciones requieren pruebas independientes.

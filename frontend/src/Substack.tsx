@@ -11,7 +11,20 @@ type Project = {
   draft?: string;
 };
 
-type WorkshopStatus = { workshop_available: boolean; projects: Project[] };
+type WorkshopStatus = {
+  connection: "configured" | "unconfigured";
+  workshop_available: boolean;
+  projects: Project[];
+};
+
+const connectionMessages: Record<string, string> = {
+  wrong_account: "La sesión pertenece a otra cuenta.",
+  rejected: "Substack rechazó la sesión.",
+  rate_limited: "Substack limitó las solicitudes.",
+  unavailable: "Substack no respondió correctamente.",
+  invalid: "La sesión o la respuesta de Substack tiene un formato inesperado.",
+  unconfigured: "Conexión sin configurar",
+};
 
 const states: Record<string, string> = {
   idea: "Idea", drafting: "En escritura", revision: "En revisión",
@@ -45,10 +58,35 @@ export function Substack() {
     return () => controller.abort();
   }, [projectId]);
 
+  const [verification, setVerification] = useState("");
+  const [verifying, setVerifying] = useState(false);
+
+  async function verifyConnection() {
+    setVerifying(true);
+    setVerification("");
+    try {
+      const response = await apiFetch("/api/v1/substack/verify", { method: "POST" });
+      if (!response.ok) throw new Error(String(response.status));
+      const result = await response.json();
+      setVerification(result.state === "verified"
+        ? `Sesión verificada para @${result.handle}`
+        : connectionMessages[result.state] ?? "No se pudo verificar la sesión.");
+    } catch {
+      setVerification("No se pudo verificar la sesión.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
   const current = revisions?.[0];
   return <section aria-labelledby="substack-title">
     <h1 id="substack-title">Substack</h1>
-    <p>Conexión sin configurar</p>
+    {status?.connection === "configured" ? <>
+      <p role="status">{verification || "Sesión configurada, pendiente de verificar"}</p>
+      <button type="button" onClick={verifyConnection} disabled={verifying}>
+        {verifying ? "Verificando…" : "Verificar sesión"}
+      </button>
+    </> : <p>Conexión sin configurar</p>}
     <h2>Taller literario</h2>
     {error && <p role="alert">{error}</p>}
     {!status && !error && <p>Cargando…</p>}
