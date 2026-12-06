@@ -49,7 +49,6 @@ beforeEach(() => {
     if (path === "/api/v1/tools/notifications/configuration") return Promise.resolve(response({ settings: { enabled: true, channel: "whatsapp", recipient_id: null }, storage_available: true, whatsapp_configured: true, recipient_available: true, available_recipients: [] }));
     if (path === "/api/v1/webhooks/configuration") return Promise.resolve(response({ configured: true, storage_available: true, whatsapp_enabled: true, whatsapp_recipient_available: true, docker_url: "http://artemis-api:8000/api/v1/webhooks/{source}" }));
     if (path.startsWith("/api/v1/tools/") || path.startsWith("/api/v1/webhooks/events")) return Promise.resolve(response([]));
-    if (path === "/api/v1/substack") return Promise.resolve(response({ workshop_available: true, projects: [] }));
     return Promise.resolve(response({}, 404));
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -60,7 +59,7 @@ describe("Artemis en español", () => {
   it("shows Spanish navigation and removes executions and approval pages", async () => {
     render(<App/>);
     const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
-    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Conversación", "Agentes", "PERSONA", "Habilidades", "Herramientas", "Substack", "Cerebro", "Context Builder", "Canales", "Ajustes", "Voice Engine"]);
+    expect(within(nav).getAllByRole("button").map(item => item.getAttribute("aria-label"))).toEqual(["Inicio", "Conversación", "Agentes", "PERSONA", "Habilidades", "Herramientas", "Cerebro", "Context Builder", "Canales", "Ajustes", "Voice Engine"]);
     expect(screen.queryByText("Runs")).toBeNull(); expect(screen.queryByText("Approvals")).toBeNull();
     expect(screen.queryByRole("button", { name: "Webhooks" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "Consola de administración", level: 1 })).toBeDefined();
@@ -75,14 +74,6 @@ describe("Artemis en español", () => {
     expect([...heading.children]).toEqual([logo, title]);
     expect(screen.getByRole("button", { name: "Gestionar agentes" })).toBeTruthy();
     expect(container.querySelectorAll(".artemis-mascot canvas")).toHaveLength(2);
-  });
-
-  it("shows the local workshop and disconnected Substack status", async () => {
-    window.location.hash = "#/substack";
-    render(<App/>);
-    expect(await screen.findByRole("heading", { name: "Taller literario" })).toBeTruthy();
-    expect(screen.getByText("Conexión sin configurar")).toBeTruthy();
-    expect(await screen.findByText("Aún no hay proyectos literarios.")).toBeTruthy();
   });
 
   it("opens the Curiosidad profile from its existing shortcut", async () => {
@@ -354,6 +345,7 @@ it("muestra Olympus debajo de la navegación personal sin duplicar PERSONA ni We
   render(<App />);
   const nav = await screen.findByRole("navigation", { name: "Navegación principal" });
   const olympus = within(nav).getByRole("group", { name: "Olympus" });
+  expect(within(olympus).queryByRole("button", { name: "Substack" })).toBeNull();
   expect(within(olympus).getByRole("button", { name: "Cerebro" })).toBeTruthy();
   expect(within(olympus).queryByRole("button", { name: "PERSONA" })).toBeNull();
   expect(within(olympus).queryByRole("button", { name: "Webhooks" })).toBeNull();

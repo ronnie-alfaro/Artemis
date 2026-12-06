@@ -1,8 +1,8 @@
 # Substack y taller literario
 
 El taller aprovecha la conexión PostgreSQL de Artemis. La API crea la tabla
-`literary_revisions` durante el arranque. El administrador puede consultar el
-borrador actual y el historial desde la sección **Substack** del panel.
+`literary_revisions` durante el arranque. El borrador actual y el historial están
+disponibles en la API administrativa de Substack.
 
 Los contratos nativos son `literary.query` y `literary.save`. Un llamador
 interno necesita la capacidad `literary`. El guardado local usa el flujo
@@ -44,16 +44,16 @@ python3 scripts/openbao_service_secrets.py configure-substack --handle yosoyarte
 ```
 
 Pega únicamente el valor en el prompt oculto de ese comando. La sesión se cifra
-con OpenBao Transit. Después de reiniciar solo `artemis-api`, abre **Substack →
-Verificar sesión** en el panel. La prueba consulta el perfil propio mediante
+con OpenBao Transit. Después de reiniciar solo `artemis-api`, usa la ruta
+administrativa `POST /api/v1/substack/verify`. La prueba consulta el perfil propio mediante
 `GET /api/v1/user/profile/self` y comprueba que el usuario coincide con el indicado
 en el comando. Para renovar la sesión, repite el comando y reinicia la API.
 ## Comentarios y respuestas
 
-Después de verificar la sesión, el panel muestra **Comentarios y respuestas**.
-Hace falta el subdominio y el ID numérico del artículo para comentar.
-Para responder, indica también el ID del comentario padre. En una Note basta
-el ID de la Note. El diálogo de confirmación precede al envío público.
+Las rutas administrativas de comentarios y respuestas requieren una sesión
+verificada. Para comentar, indica el subdominio y el ID numérico del artículo.
+Para responder a un comentario, añade su ID. Para responder a una Note, indica
+su ID.
 
 La API valida la identidad antes de cada intento y conserva en PostgreSQL la
 operación, su estado y el identificador remoto cuando Substack lo confirma.
@@ -64,7 +64,7 @@ Si el resultado queda incierto, revisa el hilo antes de continuar.
 Las herramientas nativas `substack.comment`, `substack.reply_comment` y
 `substack.reply_note` usan la capacidad `substack.discussion` y requieren
 aprobación mediante el flujo nativo de Artemis. Cada operación necesita
-primero un envío confirmado desde el panel de administración.
+primero un envío confirmado mediante la API administrativa.
 
 Las pruebas locales cubren la forma de las solicitudes y las respuestas.
 La validación de escritura con la cuenta real requiere un artículo, un
