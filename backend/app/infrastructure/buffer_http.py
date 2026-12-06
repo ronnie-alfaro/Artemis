@@ -8,7 +8,7 @@ ORGANIZATIONS = "query { account { organizations { id } } }"
 CHANNELS = """
 query Channels($organization: OrganizationId!) {
   channels(input: {organizationId: $organization}) {
-    id name service isDisconnected isLocked
+    id serviceId service isDisconnected isLocked
   }
 }
 """
@@ -32,7 +32,7 @@ async def _query(
 
 
 async def verify_buffer_channel(
-    client: httpx.AsyncClient, key: str, handle: str,
+    client: httpx.AsyncClient, key: str, handle: str, profile_id: str,
 ) -> dict[str, str]:
     try:
         profile = await _query(client, key, ORGANIZATIONS)
@@ -50,11 +50,11 @@ async def verify_buffer_channel(
             for channel in entries:
                 if not isinstance(channel, dict):
                     continue
-                name, service, channel_id = (
-                    channel.get("name"), channel.get("service"), channel.get("id"),
+                service_id, service, channel_id = (
+                    channel.get("serviceId"), channel.get("service"), channel.get("id"),
                 )
                 if (
-                    isinstance(name, str) and name.lstrip("@").casefold() == handle.casefold()
+                    service_id == profile_id
                     and isinstance(service, str) and service.casefold() == "substack"
                     and isinstance(channel_id, str) and channel_id
                 ):

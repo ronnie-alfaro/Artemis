@@ -7,12 +7,12 @@ from app.infrastructure.buffer_http import BUFFER_URL, verify_buffer_channel
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("name", "disconnected", "expected"), [
-    ("@yosoyartemisa", False, {"state": "verified", "handle": "yosoyartemisa"}),
-    ("@different", False, {"state": "channel_not_found"}),
-    ("@yosoyartemisa", True, {"state": "channel_unavailable"}),
+@pytest.mark.parametrize(("profile_id", "disconnected", "expected"), [
+    ("578443704", False, {"state": "verified", "handle": "yosoyartemisa"}),
+    ("999", False, {"state": "channel_not_found"}),
+    ("578443704", True, {"state": "channel_unavailable"}),
 ])
-async def test_verify_buffer_channel(name, disconnected, expected) -> None:
+async def test_verify_buffer_channel(profile_id, disconnected, expected) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == BUFFER_URL
         assert request.headers["authorization"] == "Bearer test-key"
@@ -22,10 +22,11 @@ async def test_verify_buffer_channel(name, disconnected, expected) -> None:
         else:
             assert payload["variables"] == {"organization": "example"}
             data = {"channels": [{
-                "id": "channel", "name": name, "service": "substack",
+                "id": "channel", "name": "Artemisa", "serviceId": profile_id, "service": "substack",
                 "isDisconnected": disconnected, "isLocked": False,
             }]}
         return httpx.Response(200, json={"data": data})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        assert await verify_buffer_channel(client, "test-key", "yosoyartemisa") == expected
+        result = await verify_buffer_channel(client, "test-key", "yosoyartemisa", "578443704")
+    assert result == expected

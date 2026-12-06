@@ -95,4 +95,4 @@ async def verify_buffer(request: Request) -> dict[str, str]:
     if not key:
         return {"state": "unconfigured"}
     async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
-        return await verify_buffer_channel(client, key, "yosoyartemisa")
+        return await verify_buffer_channel(client, key, "yosoyartemisa", "578443704")
