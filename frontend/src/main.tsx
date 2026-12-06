@@ -9,6 +9,7 @@ import { Persona } from "./Persona";
 import { Skills } from "./Skills";
 import { ContextBuilder } from "./ContextBuilder";
 import { Brain } from "./Brain";
+import { Substack } from "./Substack";
 import { Tools } from "./Tools";
 import { AccountOverview, Overview } from "./Overview";
 import { Olympus } from "./Olympus";
@@ -24,7 +25,7 @@ import "./styles.css";
 import "./skills.css";
 import "./pixel/theme.css";
 
-type View = "VoiceChat" | "VoiceEngine" | "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks";
+type View = "VoiceChat" | "VoiceEngine" | "Overview" | "Agents" | "Persona" | "Skills" | "Tools" | "Channels" | "Settings" | "Brain" | "ContextBuilder" | "Olympus" | "OlympusTasks" | "Webhooks" | "Substack";
 type ToolId = "notifications" | "webhooks" | "reminders";
 type Route = { view: View; tool?: ToolId; channel?: AgentChannel; agentId?: string; skill?: "curiosity" };
 type NavigationItem = { id: View; label: string; icon: IconName; path: string; description: string };
@@ -38,6 +39,7 @@ const navigation: NavigationItem[] = [
   { id: "Persona", label: "PERSONA", icon: "edit", path: "persona", description: "Personalidad de tus agentes" },
   { id: "Skills", label: "Habilidades", icon: "skills", path: "habilidades", description: "Seerr, Karakeep, Usenet, Codex y Antigravity" },
   { id: "Tools", label: "Herramientas", icon: "tools", path: "herramientas", description: "Notificaciones, webhooks y recordatorios" },
+  { id: "Substack", label: "Substack", icon: "edit", path: "substack", description: "Taller literario de Artemis" },
   { id: "Brain", label: "Cerebro", icon: "brain", path: "cerebro", description: "Memoria vectorial, herramientas nativas y minions" },
   { id: "ContextBuilder", label: "Context Builder", icon: "brain", path: "context-builder", description: "Presupuestos y simulación del contexto" },
   { id: "Channels", label: "Canales", icon: "channels", path: "canales", description: "Tus conexiones con WhatsApp y Telegram" },
@@ -58,7 +60,7 @@ const adminNavigation = [
   { id: "VoiceEngine", label: "Voice Engine", icon: "settings", path: "voz", description: "Voz local de Artemis" } satisfies NavigationItem,
   olympusUsers,
   { id: "OlympusTasks", label: "Tareas", icon: "tools", path: "tareas", description: "Colas y seguimiento de errores" } satisfies NavigationItem,
-  ...navigation.filter(item => ["Skills", "Brain", "ContextBuilder"].includes(item.id)),
+  ...navigation.filter(item => ["Skills", "Brain", "ContextBuilder", "Substack"].includes(item.id)),
 ];
 
 function isAdminView(route: Route) {
@@ -262,6 +264,7 @@ export function App() {
     Agents: accountLogin ? <ManagedAgents agentId={route.agentId} channel={route.channel} mascot={mascot}
       onSelectAgent={id => navigate("Agents", id)} onConnections={() => navigate("Channels")}/>
       : <Agents apiFetch={apiFetch} channel={route.channel ?? "whatsapp"} onChannelChange={channel => navigate("Agents", channel)}/>,
+    Substack: <Substack/>,
     Skills: <Skills key={route.skill} apiFetch={apiFetch} initialSkill={route.skill}/>,
     Webhooks: <Webhooks apiFetch={apiFetch} onOpenNotifications={() => navigate("Tools", "notifications")}/>,
     Tools: <Tools apiFetch={apiFetch} allowWebhooks={!accountLogin}

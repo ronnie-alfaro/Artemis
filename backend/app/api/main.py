@@ -37,6 +37,7 @@ from app.api.codex import install_codex_routes
 from app.api.context_builder import router as context_builder_router
 from app.api.conversation_bridge import router as conversation_bridge_router
 from app.api.curiosity import router as curiosity_router
+from app.api.literary import router as literary_router
 from app.api.memory import install_memory_routes
 from app.api.minions import install_minion_routes
 from app.api.notifications import install_notification_routes
@@ -67,6 +68,7 @@ from app.application.codex import CodexDeliveryWorker, CodexQueue
 from app.application.conversation import ConversationAgent, ConversationSkillWorker
 from app.application.image_ingestion import ImageIngestion
 from app.application.interaction_memory import InteractionMemory
+from app.application.literary import LiteraryWorkshop, ProjectQuery, SaveManuscript
 from app.application.minions import LocalExecutor, MinionDispatcher
 from app.application.native_tools import NativeTools
 from app.application.notifications import NotificationService
@@ -170,6 +172,8 @@ from app.tools.codex import CodexTool
 from app.tools.curiosity import CuriosityTool
 from app.tools.github import GitHubTool
 from app.tools.karakeep import KarakeepBookmarkTool
+from app.tools.literary import CAPABILITY as LITERARY_CAPABILITY
+from app.tools.literary import LiteraryTool
 from app.tools.memory_contracts import register_memory_contracts
 from app.tools.notifications import SendNotificationTool
 from app.tools.registry import ToolRegistry
@@ -333,6 +337,9 @@ def configured_karakeep_settings() -> KarakeepSettings | None:
 
 def create_app() -> FastAPI:
     orchestrator = build_orchestrator(configured_seerr_client(), configured_karakeep_client())
+    workshop = LiteraryWorkshop()
+    for save in (False, True):
+        orchestrator.tools.register(LiteraryTool(workshop, save=save))  # type: ignore[attr-defined]
     google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
 
     @asynccontextmanager
@@ -394,6 +401,7 @@ def create_app() -> FastAPI:
         curiosity_store = PostgresExplorationStore(database_url) if database_url else None
         if curiosity_store:
             await curiosity_store.start()
+            await workshop.start(curiosity_store.pool)
         orchestrator.curiosity_tool.store = curiosity_store  # type: ignore[attr-defined]
         app.state.curiosity = curiosity_store
         if database_url:
@@ -661,15 +669,20 @@ def create_app() -> FastAPI:
     install_operator_auth(app)
     install_olympus(app)
     app.include_router(curiosity_router)
+    app.include_router(literary_router)
+    app.state.literary_workshop = workshop
     app.include_router(speech_router)
     app.include_router(conversation_bridge_router)
     app.include_router(context_builder_router)
     app.state.orchestrator = orchestrator
     native = NativeTools(
         orchestrator.tools, orchestrator.approvals,  # type: ignore[attr-defined]
-        lambda capability, context: capability in context.capabilities,
+        lambda capability, context: capability in context.capabilities
+        and (capability != LITERARY_CAPABILITY or workshop.pool is not None),
     )
     register_memory_contracts(native)
+    native.register("literary.query", LITERARY_CAPABILITY, ProjectQuery)
+    native.register("literary.save", LITERARY_CAPABILITY, SaveManuscript)
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
     native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
     app.state.native_tools = native
