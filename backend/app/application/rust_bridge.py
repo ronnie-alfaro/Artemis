@@ -19,6 +19,7 @@ from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
 from app.application.github_sync import is_sync_command
 from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
+from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat, read_observed
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
 from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply, chart_requested
@@ -138,6 +139,7 @@ class RustBridge:
         self.client = httpx.AsyncClient(timeout=415, trust_env=False)
         self.controllers = controllers
         self.runtime_for = runtime_for
+        self.substack_chat: SubstackChat | None = None
         self.handle = handle
         self.execute_prepared: Callable[
             [IncomingMessage, ExecutionPlan, dict[str, str]], Awaitable[ChatResponse]
@@ -252,10 +254,18 @@ class RustBridge:
             await self.store.finish(row, BASIC, None)
             return
         allowed = await runtime.capabilities() if runtime else []
-        skills = [skill for skill in payload["skills"] if skill["capability"] in allowed]
+        if self.substack_chat and await self.substack_chat.available(
+            row["channel"], row["bot"], row["conversation"],
+        ):
+            allowed = [*allowed, SUBSTACK_CAPABILITY]
+        external_read = read_observed(observations)
+        skills = [
+            skill for skill in payload["skills"] if skill["capability"] in allowed
+            and (not external_read or skill["capability"] == SUBSTACK_CAPABILITY)
+        ]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
-        if row["channel"] == "whatsapp":
+        if row["channel"] == "whatsapp" and not external_read:
             skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
             assigned_skills.extend(_IMAGE_CONTRACTS)
         order = await self.store.providers(row["channel"], row["bot"])
@@ -298,11 +308,14 @@ class RustBridge:
                 voice_mode="text_only" if payload.get("audio_input") and mode == "text" else mode,
                 context_results=[
                     {"capability": item["capability"], "result": redact(item["result"][:700])}
-                    for item in observations
+                    for item in observations if item["capability"] != SUBSTACK_CAPABILITY
                 ],
             )
         else:
-            results = "\n\n".join(item["result"] for item in observations)
+            results = "\n\n".join(
+                item["result"] for item in observations
+                if not read_observed([item])
+            )
             await self.store.finish(row, (results + "\n\n" if results else "") + BASIC, None)
 
     async def _decide(self, payload: dict[str, Any], *, context_auth: bool = False) -> Outcome:
@@ -435,7 +448,22 @@ class RustBridge:
             keep_for_chart = keep_for_chart or chart_requested(
                 payload["text"], await self.store.history(row),
             )
-        if (capability in _IMAGE_CONTRACTS and whatsapp
+        if capability == SUBSTACK_CAPABILITY:
+            if self.substack_chat and len(observations) < 4 and any(
+                skill["capability"] == capability for skill in payload["skills"]
+            ) and await self.substack_chat.available(
+                row["channel"], row["bot"], row["conversation"],
+            ):
+                if not await self.store.checkpoint(row, "executing", decision=decision):
+                    return
+                result = await self.substack_chat.execute(
+                    command, payload["text"], row["id"], observations,
+                )
+            else:
+                result = "Substack no está disponible para este turno."
+        elif read_observed(observations):
+            result = "La lectura externa solo permite decidir sobre el Me gusta de este enlace."
+        elif (capability in _IMAGE_CONTRACTS and whatsapp
                 and len(observations) < 4):
             try:
                 image = _IMAGE_CONTRACTS[capability].model_validate_json(command)

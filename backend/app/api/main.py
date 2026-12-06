@@ -85,6 +85,7 @@ from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
 from app.application.skill_sessions import SkillSessionRouter
+from app.application.substack_chat import SubstackChat
 from app.application.webhook_notifications import WebhookNotificationWorker
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.channels import (
@@ -516,6 +517,21 @@ def create_app() -> FastAPI:
             orchestrator.approvals,  # type: ignore[attr-defined]
             runtime_for=agent_channels.runtime,
         )
+        async def editorial_recipient(channel: str, bot: str, conversation: UUID) -> bool:
+            primary = runtime.runtime
+            if channel != "whatsapp" or primary is None or primary.status().agent_name != bot:
+                return False
+            preferred = notifications.settings.recipient_id
+            expected = await primary.notification_recipient(preferred)
+            return bool(expected and await primary.recipient_for_conversation(conversation)
+                        == expected)
+
+        substack_chat = SubstackChat(workshop, editorial_recipient)
+        conversation_worker.substack_chat = substack_chat
+        conversation_adapter = orchestrator.registry.get("conversation")  # type: ignore[attr-defined]
+        if isinstance(conversation_adapter, ConversationAgent):
+            conversation_adapter.substack_chat = substack_chat
+
         bridge_url = os.getenv("ARTEMIS_BRIDGE_URL", "").strip().rstrip("/")
         allowed_bridge_urls = tuple(dict.fromkeys(
             url.strip().rstrip("/") for url in
@@ -540,6 +556,7 @@ def create_app() -> FastAPI:
                 runtime_for=agent_channels.runtime,
             )
             conversation_agent.bridge_enabled = bridge.enabled
+            bridge.substack_chat = substack_chat
             bridge.execute_prepared = orchestrator.execute_prepared
             orchestrator.defer_skill = bridge_store.enqueue_skill
             if orchestrator.skill_sessions:

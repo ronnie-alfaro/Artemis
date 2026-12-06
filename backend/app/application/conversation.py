@@ -13,6 +13,8 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
+from app.application.substack_chat import SKILL as SUBSTACK_SKILL
+from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat, read_observed
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
@@ -60,6 +62,7 @@ class ConversationAgent:
         self.queue, self.registry, self.approvals = queue, registry, approvals
         self.learned_queries: Callable[[str, UUID], Awaitable[list[str]]] | None = None
         self.bridge_store: BridgeStore | None = None
+        self.substack_chat: SubstackChat | None = None
         self.bridge_enabled: Callable[[], Awaitable[bool]] | None = None
 
     def catalog(self, allowed: list[str]) -> list[dict[str, str]]:
@@ -98,6 +101,10 @@ class ConversationAgent:
                     "Esos cambios requieren un comando directo del usuario.",
                 ]),
             })
+        if self.substack_chat and await self.substack_chat.available(
+            message.channel.name, message.channel.agent_name or "", message.conversation_id,
+        ):
+            skills.append(SUBSTACK_SKILL)
         return skills
 
     async def run(self, request: AgentRequest) -> AgentResponse:
@@ -182,6 +189,7 @@ class ConversationSkillWorker:
         self.queue, self.channel_for, self.handle = queue, channel_for, handle
         self.approvals = approvals
         self.runtime_for = runtime_for
+        self.substack_chat: SubstackChat | None = None
         self.task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -226,7 +234,20 @@ class ConversationSkillWorker:
         allowed = await runtime.capabilities()
         capability = job.decision.get("capability", "")
         command = job.decision.get("command", "").strip()
-        if capability not in allowed or capability not in {
+        if capability == SUBSTACK_CAPABILITY:
+            if self.substack_chat and len(job.observations) < 4 and any(
+                skill["capability"] == capability for skill in job.skills
+            ) and await self.substack_chat.available(
+                job.channel, job.agent_name or "", job.conversation_id,
+            ):
+                result = await self.substack_chat.execute(
+                    command, job.prompt, job.id, job.observations,
+                )
+            else:
+                result = "Substack no está disponible para este turno."
+        elif read_observed(job.observations):
+            result = "La lectura externa solo permite decidir sobre el Me gusta de este enlace."
+        elif capability not in allowed or capability not in {
             skill["capability"] for skill in job.skills
         }:
             result = "Esa habilidad ya no está asignada al bot. No se ejecutó ninguna acción."
