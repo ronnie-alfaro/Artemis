@@ -1,6 +1,7 @@
 """Requests to fixed Substack web API endpoints."""
 
 import json
+import logging
 import re
 from typing import Annotated, Literal
 
@@ -8,6 +9,8 @@ import httpx
 from pydantic import Field, StringConstraints
 
 from app.domain.tool_calling import Arguments
+
+logger = logging.getLogger(__name__)
 
 SESSION_SECRET = "ARTEMIS_SUBSTACK_SESSION"
 PROFILE_URL = "https://substack.com/api/v1/user/profile/self"
@@ -129,6 +132,13 @@ async def send_discussion(
         )
     except httpx.RequestError:
         return "uncertain", None
+    if not response.is_success:
+        logger.warning(
+            "Substack %s returned HTTP %d (challenge=%s)",
+            type(action).__name__,
+            response.status_code,
+            response.headers.get("cf-mitigated", "").casefold() == "challenge",
+        )
     if response.status_code == 429:
         return "rate_limited", None
     if 400 <= response.status_code < 500 or response.is_redirect:
@@ -142,9 +152,29 @@ async def send_discussion(
     remote_id = result.get("id") if isinstance(result, dict) else None
     if type(remote_id) is not int or remote_id <= 0:
         return "uncertain", None
-    if (
-        isinstance(action, (NoteReply, CommentReply))
-        and result.get("parent_id") != action.parent_id
-    ):
-        return "uncertain", None
+    if isinstance(action, NoteReply) and result.get("parent_id") is None:
+        if not await _confirm_note_parent(client, session, remote_id, action.parent_id):
+            return "uncertain", None
+    elif isinstance(action, (NoteReply, CommentReply)):
+        if result.get("parent_id") != action.parent_id:
+            return "uncertain", None
     return "sent", remote_id
+
+
+async def _confirm_note_parent(
+    client: httpx.AsyncClient, session: str, note_id: int, parent_id: int,
+) -> bool:
+    try:
+        response = await client.get(
+            f"https://substack.com/api/v1/reader/comment/{note_id}",
+            headers=_headers(session),
+            follow_redirects=False,
+        )
+        if not response.is_success:
+            return False
+        item = response.json()["item"]
+        actual_note: object = item["comment"]["id"]
+        actual_parent: object = item["parentComments"][-1]["id"]
+        return actual_note == note_id and actual_parent == parent_id
+    except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
+        return False

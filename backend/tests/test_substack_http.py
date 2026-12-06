@@ -77,3 +77,23 @@ async def test_reply_requires_confirmation_of_parent() -> None:
             client, '["yosoyartemisa","s%3Atest"]', NoteReply(parent_id=13, body="Una respuesta"),
         )
     assert result == ("uncertain", None)
+
+
+@pytest.mark.asyncio
+async def test_note_reply_confirms_parent_from_thread() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": 42})
+        assert str(request.url) == "https://substack.com/api/v1/reader/comment/42"
+        return httpx.Response(200, json={
+            "item": {
+                "comment": {"id": 42, "ancestor_path": "13"},
+                "parentComments": [{"id": 13}],
+            },
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result = await send_discussion(
+            client, '["yosoyartemisa","s%3Atest"]', NoteReply(parent_id=13, body="Una respuesta"),
+        )
+    assert result == ("sent", 42)
