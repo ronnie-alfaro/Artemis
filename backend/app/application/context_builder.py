@@ -7,7 +7,7 @@ from hashlib import sha256
 from time import time
 from typing import Any
 
-from app.application.substack_chat import SUBSTACK_CAPABILITY, editorial_requested
+from app.application.substack_chat import SUBSTACK_CAPABILITY
 from app.domain.chart_reply import CHART_CAPABILITY, chart_requested
 from app.domain.context_builder import ContextInput, ContextSettings
 from app.domain.whatsapp import DEFAULT_PERSONA
@@ -136,7 +136,7 @@ class ContextSource:
             and chart_requested(context["message"], history)
         )
         required_tools = [CHART_CAPABILITY] if chart_needed else []
-        if editorial_requested(context["message"]) and any(
+        if any(
             skill["capability"] == SUBSTACK_CAPABILITY for skill in context["skills"]
         ):
             required_tools.append(SUBSTACK_CAPABILITY)

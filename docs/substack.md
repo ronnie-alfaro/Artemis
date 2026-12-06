@@ -98,8 +98,9 @@ canal de Buffer y configurada la sesión de Substack, ejemplos de uso:
 - «Lee este artículo y dime qué piensas» seguido de su enlace.
 
 Artemis redacta con la personalidad y el contexto de la conversación.
-Para publicar, la petición debe mencionar la Note y Substack. El envío usa
-Buffer y un identificador por turno para impedir reenvíos accidentales.
+Artemis interpreta la autorización para publicar a partir del mensaje y la
+conversación. El envío usa Buffer y un identificador por turno para impedir
+reenvíos accidentales.
 Al enviar solo un enlace directo, delegas en Artemis decidir si le da
 Me gusta después de leerlo. Si haces una petición que contiene el enlace,
 Artemis solo puede reaccionar si tu petición incluye esa autorización. Se admiten enlaces directos a Notes de `substack.com`
