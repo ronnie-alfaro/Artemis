@@ -69,3 +69,19 @@ primero un envío confirmado desde el panel de administración.
 Las pruebas locales cubren la forma de las solicitudes y las respuestas.
 La validación de escritura con la cuenta real requiere un artículo, un
 comentario y una Note de prueba autorizados para publicar.
+
+## Canal de Notes en Buffer
+
+Conecta el perfil de Artemis como canal Substack en Buffer. En
+[Settings → API](https://publish.buffer.com/settings/api), crea una clave
+personal con `accountRead`, `postsRead` y `postsWrite`. Guarda la clave
+desde una terminal interactiva del servidor de Artemis.
+
+```sh
+python3 scripts/openbao_service_secrets.py configure-buffer
+```
+
+Después de cargar el secreto al arrancar `artemis-api`, la ruta administrativa
+`POST /api/v1/substack/buffer/verify` verifica que Buffer devuelve el canal
+Substack activo de `@yosoyartemisa`. Esta comprobación consulta la cuenta
+y sus canales.

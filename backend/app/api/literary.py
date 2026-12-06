@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.application.literary import LiteraryWorkshop
 from app.application.substack import submit_discussion
+from app.infrastructure.buffer_http import BUFFER_API_KEY, verify_buffer_channel
 from app.infrastructure.service_secrets import protected_service_secret, service_secret
 from app.infrastructure.substack_http import (
     SESSION_SECRET,
@@ -85,3 +86,13 @@ async def reply_to_comment(request: Request, action: CommentReply) -> dict[str, 
 @router.post("/note-replies")
 async def reply_to_note(request: Request, action: NoteReply) -> dict[str, object]:
     return await submit(request, action)
+
+
+@router.post("/buffer/verify")
+async def verify_buffer(request: Request) -> dict[str, str]:
+    require_admin(request)
+    key = protected_service_secret(BUFFER_API_KEY)
+    if not key:
+        return {"state": "unconfigured"}
+    async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
+        return await verify_buffer_channel(client, key, "yosoyartemisa")

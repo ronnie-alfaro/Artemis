@@ -13,6 +13,7 @@ TRANSIT_NAMES = (
     "TMDB_API",
     "TMDB_RAT",
     "ARTEMIS_SUBSTACK_SESSION",
+    "ARTEMIS_BUFFER_API_KEY",
 )
 _values: dict[str, str] = {}
 

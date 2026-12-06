@@ -20,6 +20,7 @@ TRANSIT_NAMES = (
     "TMDB_API",
     "TMDB_RAT",
     "ARTEMIS_SUBSTACK_SESSION",
+    "ARTEMIS_BUFFER_API_KEY",
 )
 PREFIX = "artemis-bao-v1:"
 CONTEXT_NAME = "ARTEMIS_CONTEXT_TOKEN"
@@ -103,7 +104,9 @@ def import_compose(secrets: ServiceSecrets) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("import-compose", "verify", "configure-substack"))
+    parser.add_argument(
+        "action", choices=("import-compose", "verify", "configure-substack", "configure-buffer"),
+    )
     parser.add_argument("--handle", help="Usuario público de Substack sin @")
     arguments = parser.parse_args()
     try:
@@ -122,6 +125,14 @@ def main() -> None:
                 "ARTEMIS_SUBSTACK_SESSION", json.dumps([arguments.handle, session]), replace=True,
             )
             print("Sesión cifrada. Reinicia Artemis API para cargarla.")
+        elif arguments.action == "configure-buffer":
+            if not os.isatty(0):
+                parser.error("Introduce la clave desde una terminal interactiva.")
+            key = getpass.getpass("Clave personal de Buffer: ").strip()
+            if not re.fullmatch(r"[!-~]{1,4096}", key):
+                parser.error("Formato de clave inesperado.")
+            secrets.write("ARTEMIS_BUFFER_API_KEY", key, replace=True)
+            print("Clave de Buffer cifrada.")
         else:
             for name in TRANSIT_NAMES:
                 if (secrets.state / "service-secrets" / f"{name}.bao").exists():
