@@ -149,7 +149,13 @@ async def send_discussion(
         result = response.json()
     except ValueError:
         return "uncertain", None
-    remote_id = result.get("id") if isinstance(result, dict) else None
+    if not isinstance(result, dict):
+        return "uncertain", None
+    if isinstance(action, NoteReply) and "id" not in result:
+        comment = result.get("comment")
+        if isinstance(comment, dict):
+            result = comment
+    remote_id = result.get("id")
     if type(remote_id) is not int or remote_id <= 0:
         return "uncertain", None
     if isinstance(action, NoteReply) and result.get("parent_id") is None:

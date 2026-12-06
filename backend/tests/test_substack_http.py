@@ -80,10 +80,11 @@ async def test_reply_requires_confirmation_of_parent() -> None:
 
 
 @pytest.mark.asyncio
-async def test_note_reply_confirms_parent_from_thread() -> None:
+@pytest.mark.parametrize("published", [{"id": 42}, {"comment": {"id": 42}}])
+async def test_note_reply_confirms_parent_from_thread(published: dict[str, object]) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
-            return httpx.Response(200, json={"id": 42})
+            return httpx.Response(200, json=published)
         assert str(request.url) == "https://substack.com/api/v1/reader/comment/42"
         return httpx.Response(200, json={
             "item": {
