@@ -50,6 +50,15 @@ class LiteraryWorkshop:
                 PRIMARY KEY (project_id, revision)
             )
         """)
+        await pool.execute("""
+            CREATE TABLE IF NOT EXISTS substack_discussions (
+                fingerprint TEXT PRIMARY KEY,
+                operation TEXT NOT NULL,
+                state TEXT NOT NULL,
+                remote_id BIGINT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """)
         self.pool = pool
 
     async def query(

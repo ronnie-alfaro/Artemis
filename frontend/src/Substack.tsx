@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./api";
+import { SubstackDiscussion } from "./SubstackDiscussion";
 
 type Project = {
   project_id: string;
@@ -58,16 +59,19 @@ export function Substack() {
     return () => controller.abort();
   }, [projectId]);
 
+  const [verified, setVerified] = useState(false);
   const [verification, setVerification] = useState("");
   const [verifying, setVerifying] = useState(false);
 
   async function verifyConnection() {
     setVerifying(true);
     setVerification("");
+    setVerified(false);
     try {
       const response = await apiFetch("/api/v1/substack/verify", { method: "POST" });
       if (!response.ok) throw new Error(String(response.status));
       const result = await response.json();
+      setVerified(result.state === "verified");
       setVerification(result.state === "verified"
         ? `Sesión verificada para @${result.handle}`
         : connectionMessages[result.state] ?? "No se pudo verificar la sesión.");
@@ -87,6 +91,7 @@ export function Substack() {
         {verifying ? "Verificando…" : "Verificar sesión"}
       </button>
     </> : <p>Conexión sin configurar</p>}
+    {verified && <SubstackDiscussion/>}
     <h2>Taller literario</h2>
     {error && <p role="alert">{error}</p>}
     {!status && !error && <p>Cargando…</p>}

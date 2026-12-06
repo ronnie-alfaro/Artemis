@@ -179,6 +179,9 @@ from app.tools.notifications import SendNotificationTool
 from app.tools.registry import ToolRegistry
 from app.tools.reminders import CreateReminderTool
 from app.tools.seerr import SeerrRequestTool
+from app.tools.substack import CAPABILITY as SUBSTACK_DISCUSSION
+from app.tools.substack import OPERATIONS as SUBSTACK_OPERATIONS
+from app.tools.substack import DiscussionTool
 from app.tools.terraquake import Query as TerraQuakeQuery
 from app.tools.terraquake import TerraQuakeTool
 from app.tools.tools_memory import MemoryTool
@@ -678,13 +681,19 @@ def create_app() -> FastAPI:
     native = NativeTools(
         orchestrator.tools, orchestrator.approvals,  # type: ignore[attr-defined]
         lambda capability, context: capability in context.capabilities
-        and (capability != LITERARY_CAPABILITY or workshop.pool is not None),
+        and (
+            capability not in {LITERARY_CAPABILITY, SUBSTACK_DISCUSSION}
+            or workshop.pool is not None
+        ),
     )
     register_memory_contracts(native)
     native.register("literary.query", LITERARY_CAPABILITY, ProjectQuery)
     native.register("literary.save", LITERARY_CAPABILITY, SaveManuscript)
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
     native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
+    for name, description, model in SUBSTACK_OPERATIONS:
+        native.tools.register(DiscussionTool(workshop, name, description, model))
+        native.register(name, SUBSTACK_DISCUSSION, model)
     app.state.native_tools = native
     minions = MinionDispatcher({"local": LocalExecutor(native)})
     app.state.minions = minions

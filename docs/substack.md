@@ -48,4 +48,24 @@ con OpenBao Transit. Después de reiniciar solo `artemis-api`, abre **Substack �
 Verificar sesión** en el panel. La prueba consulta el perfil propio mediante
 `GET /api/v1/user/profile/self` y comprueba que el usuario coincide con el indicado
 en el comando. Para renovar la sesión, repite el comando y reinicia la API.
-La publicación y las interacciones requieren pruebas independientes.
+## Comentarios y respuestas
+
+Después de verificar la sesión, el panel muestra **Comentarios y respuestas**.
+Hace falta el subdominio y el ID numérico del artículo para comentar.
+Para responder, indica también el ID del comentario padre. En una Note basta
+el ID de la Note. El diálogo de confirmación precede al envío público.
+
+La API valida la identidad antes de cada intento y conserva en PostgreSQL la
+operación, su estado y el identificador remoto cuando Substack lo confirma.
+Un intento idéntico se bloquea incluso si el resultado anterior fue incierto.
+El máximo es un intento por minuto y cinco por cada periodo de 24 horas.
+Si el resultado queda incierto, revisa el hilo antes de continuar.
+
+Las herramientas nativas `substack.comment`, `substack.reply_comment` y
+`substack.reply_note` usan la capacidad `substack.discussion` y requieren
+aprobación mediante el flujo nativo de Artemis. Cada operación necesita
+primero un envío confirmado desde el panel de administración.
+
+Las pruebas locales cubren la forma de las solicitudes y las respuestas.
+La validación de escritura con la cuenta real requiere un artículo, un
+comentario y una Note de prueba autorizados para publicar.

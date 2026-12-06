@@ -5,8 +5,16 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.application.literary import LiteraryWorkshop
+from app.application.substack import submit_discussion
 from app.infrastructure.service_secrets import protected_service_secret, service_secret
-from app.infrastructure.substack_http import SESSION_SECRET, verify_substack_session
+from app.infrastructure.substack_http import (
+    SESSION_SECRET,
+    ArticleComment,
+    CommentReply,
+    Discussion,
+    NoteReply,
+    verify_substack_session,
+)
 
 router = APIRouter(prefix="/api/v1/substack")
 
@@ -34,8 +42,7 @@ async def project(
     return revisions
 
 
-@router.post("/verify")
-async def verify(request: Request) -> dict[str, str | None]:
+def require_admin(request: Request) -> None:
     identity = getattr(request.state, "user", {})
     token = service_secret("ARTEMIS_ADMIN_TOKEN").strip()
     if identity.get("role") != "admin" and not (
@@ -44,9 +51,37 @@ async def verify(request: Request) -> dict[str, str | None]:
         )
     ):
         raise HTTPException(403, "Se requiere acceso de administrador.")
+
+
+@router.post("/verify")
+async def verify(request: Request) -> dict[str, str | None]:
+    require_admin(request)
     session = protected_service_secret(SESSION_SECRET)
     if not session:
         return {"state": "unconfigured", "handle": None}
     async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
         state, handle = await verify_substack_session(client, session)
     return {"state": state, "handle": handle}
+
+
+async def submit(request: Request, action: Discussion) -> dict[str, object]:
+    require_admin(request)
+    workshop: LiteraryWorkshop = request.app.state.literary_workshop
+    if workshop.pool is None:
+        raise HTTPException(503, "No se puede registrar la operación en PostgreSQL.")
+    return await submit_discussion(workshop.pool, protected_service_secret(SESSION_SECRET), action)
+
+
+@router.post("/comments")
+async def comment(request: Request, action: ArticleComment) -> dict[str, object]:
+    return await submit(request, action)
+
+
+@router.post("/comment-replies")
+async def reply_to_comment(request: Request, action: CommentReply) -> dict[str, object]:
+    return await submit(request, action)
+
+
+@router.post("/note-replies")
+async def reply_to_note(request: Request, action: NoteReply) -> dict[str, object]:
+    return await submit(request, action)
