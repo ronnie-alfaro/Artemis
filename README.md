@@ -1,5 +1,7 @@
 # Artemis
 
+![Artemis combina dos habilidades en una tarea; ilustración en pixel art de estilo NES](docs/images/artemis-skills-nes.png)
+
 Artemis es una plataforma autohospedada para operar agentes e integraciones desde
 WhatsApp, Telegram y una consola web. Centraliza la asignación de habilidades,
 las confirmaciones de cambios, el seguimiento de tareas y la configuración de
@@ -7,21 +9,85 @@ servicios. Está orientada a instalaciones privadas administradas por su operado
 El despliegue multiempresa requiere controles operativos adicionales y tiene
 criterios de lanzamiento propios. [Alcance y preparación SaaS](docs/auditoria-saas.md)
 
+La ilustración resume cómo una petición puede recorrer dos habilidades y reunir
+sus resultados. Cada habilidad debe estar disponible para ese agente; según la
+tarea, Artemis las ejecuta en secuencia o programa la segunda para más tarde.
+
 ## Capacidades
 
 | Área | Funciones |
 | --- | --- |
-| Canales y agentes | Conversación por WhatsApp y Telegram, perfiles de agente, habilidades asignables y comandos directos. [Canales y conversación](docs/conversation.md) |
+| Canales y agentes | Conversación natural por WhatsApp y Telegram, PERSONA por agente, habilidades asignables y comandos directos. [Canales y conversación](docs/conversation.md) |
 | Productividad | Consultar calendarios y archivos, crear o modificar eventos y trabajar con Google Docs. [Google Workspace](docs/google-workspace.md) |
-| Servicios personales | Consultar y gestionar contenido con [Seerr](docs/seerr.md), [Karakeep](docs/karakeep.md) y [Usenet](docs/usenet.md). Explorar catálogos con TMDB, actividad sísmica con USGS y TerraQuake, y repositorios con GitHub. |
-| Automatización | [Recordatorios](docs/reminders.md), [notificaciones](docs/notifications.md) y [webhooks](docs/webhooks.md) autenticados. [Curiosidad](docs/curiosity.md) incorpora operaciones de lectura a partir de contratos OpenAPI compatibles. |
+| Servicios personales | Consultar y gestionar contenido con [Seerr](docs/seerr.md), [Karakeep](docs/karakeep.md) y [Usenet](docs/usenet.md). Explorar catálogos con TMDB, actividad sísmica con USGS y TerraQuake, y repositorios, ramas, issues y PR con GitHub. |
+| Automatización | [Recordatorios](docs/reminders.md) por fecha, condición o fin de trabajo; [notificaciones](docs/notifications.md) y [webhooks](docs/webhooks.md) autenticados. [Curiosidad](docs/curiosity.md) incorpora consultas HTTP de lectura a partir de contratos OpenAPI compatibles. |
 | Memoria y contexto | Registrar y consultar recuerdos, inspeccionar colecciones y configurar qué información se envía al proveedor conversacional. [Cerebro](docs/brain-ui.md) · [Context Builder](docs/context-builder.md) |
-| Operación y desarrollo | Revisar tareas y resultados en [Olympus](docs/olympus.md). Delegar trabajos de desarrollo a trabajadores de [Codex](docs/codex.md) y [Antigravity](docs/antigravity.md) instalados en el host. |
+| Resultados visuales | En WhatsApp, enviar gráficos creados a partir de datos e imágenes como respuesta; recibir imágenes como contexto temporal. [Ingesta de imágenes](docs/image-ingestion.md) |
+| Desarrollo | Delegar trabajos de desarrollo a trabajadores de [Codex](docs/codex.md) y [Antigravity](docs/antigravity.md) instalados en el host. |
+| Operación | Revisar tareas, resultados y cuentas en [Olympus](docs/olympus.md); configurar agentes, conexiones y aprobaciones desde la consola. |
 
 Las habilidades requieren configuración y asignación explícita al agente. Las
 operaciones que requieren aprobación permanecen pendientes hasta que el usuario
 confirma el cambio. La cuenta, el canal y la conversación determinan el ámbito
 de ejecución.
+
+## Dos habilidades en una petición
+
+### USGS + gráficos: datos que se convierten en una imagen
+
+> «Muéstrame un gráfico de los sismos recientes por día».
+
+En WhatsApp, Artemis puede consultar `usgs.earthquakes`, conservar los datos
+como resultado de la primera habilidad y pasar sus valores numéricos a
+`charts.render`. La imagen vuelve al mismo chat. La segunda habilidad depende
+de la primera: no son dos consultas independientes.
+
+```mermaid
+flowchart LR
+    A["Mensaje en WhatsApp:<br/>gráfico de sismos"] --> B{"¿USGS está asignada<br/>a este agente?"}
+    B -- Sí --> C["USGS consulta sismos<br/>y devuelve datos por día"]
+    B -- No --> X["Artemis explica que<br/>falta la habilidad"]
+    C --> D["Artemis prepara etiquetas<br/>y valores numéricos"]
+    D --> E["charts.render crea<br/>el gráfico"]
+    E --> F["WhatsApp entrega la imagen<br/>al chat de origen"]
+```
+
+La verificación ocurre antes de consultar; el gráfico usa el resultado de
+USGS y se entrega como imagen. Este flujo de gráficos está integrado en
+WhatsApp. Una API de lectura aprendida por [Curiosidad](docs/curiosity.md)
+también puede aportar los datos de un gráfico.
+
+### Recordatorios + TMDB: una búsqueda futura
+
+> «En dos horas busca Matrix en TMDB y dime qué encuentras».
+
+`reminders.schedule` registra la tarea. Cuando llega la hora, Artemis invoca
+`tmdb.catalog` con el comando guardado y envía el resultado al chat que creó
+el recordatorio. Ambas habilidades deben estar asignadas a ese chat. La
+búsqueda sucede después, no al crear el recordatorio.
+
+```mermaid
+sequenceDiagram
+    actor Usuario
+    participant Chat as WhatsApp o Telegram
+    participant R as Recordatorios
+    participant T as TMDB
+    Usuario->>Chat: En dos horas busca Matrix en TMDB
+    Chat->>R: Registrar fecha y acción para este chat
+    R-->>Chat: Tarea programada
+    Chat-->>Usuario: Confirmación del registro
+    Note over R,T: Al llegar la hora, se verifican los permisos vigentes
+    R->>T: Buscar Matrix
+    T-->>R: Títulos y datos encontrados
+    R->>Chat: Entregar resultado al chat de origen
+    Chat-->>Usuario: Resultado de la búsqueda
+```
+
+El primer resultado confirma la programación; TMDB se consulta al vencer el
+plazo. Una acción que requiera confirmación mantiene su flujo habitual. También
+se pueden encadenar una condición de Usenet y una búsqueda en TMDB, o el fin de
+un trabajo de Codex o Antigravity y una notificación. [Más ejemplos de
+recordatorios](docs/reminders.md).
 
 ## Arquitectura
 
@@ -31,18 +97,24 @@ React y reenvía las solicitudes de API. El bridge en Rust gestiona el acceso a
 los proveedores conversacionales cuando está habilitado.
 
 ```mermaid
-flowchart LR
-    UI["Consola web"] --> Web["Nginx"]
-    Web --> API["API Artemis"]
-    Bots["WhatsApp y Telegram"] <--> API
-    API <--> Bridge["Bridge conversacional"]
-    API --> Minions["Despachador de minions"]
-    Minions --> Integrations["Habilidades e integraciones"]
-    API --> PG[("PostgreSQL")]
-    API --> Bao[("OpenBao Transit")]
-    API --> Memory[("Memoria persistente")]
-    API <--> Workers["Trabajadores Codex y Antigravity"]
+flowchart TB
+    UI["Consola React:<br/>operar agentes y aprobaciones"] --> Web["Nginx:<br/>sirve la web y reenvía la API"]
+    Web --> API["API FastAPI:<br/>valida permisos y coordina tareas"]
+    Bots["WhatsApp y Telegram:<br/>mensajes y entregas"] <--> API
+    API <--> Bridge["Bridge Rust opcional:<br/>proveedores conversacionales"]
+    API --> Minions["Minions:<br/>ejecutan habilidades autorizadas"]
+    Minions --> Integrations["Google, TMDB, Seerr<br/>y otras integraciones"]
+    API --> PG[("PostgreSQL:<br/>configuración, aprobaciones y colas")]
+    API --> Bao[("OpenBao Transit:<br/>cifrado de secretos")]
+    API --> Memory[("Memoria y archivos<br/>de aplicación")]
+    API <--> Workers["Trabajadores del host:<br/>Codex y Antigravity"]
 ```
+
+El diagrama separa la entrada, la decisión y la ejecución. Nginx sirve la
+interfaz; la API conserva la autoridad sobre permisos y aprobaciones; los
+minions ejecutan habilidades; PostgreSQL guarda el estado duradero. OpenBao
+protege secretos de servicios. El bridge y los trabajadores del host cumplen
+funciones diferentes y se habilitan según la instalación.
 
 ### Flujo de trabajo
 
