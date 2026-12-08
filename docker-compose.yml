@@ -64,6 +64,23 @@ services:
     mem_limit: 768m
     pids_limit: 100
     shm_size: 128m
+  artemis-browser-login:
+    profiles: [browser-login]
+    build: ./infra/browser-login
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:6080:6080"]
+    networks: [browser-login-egress]
+    volumes: [browser-profile:/data/browser-profile]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./infra/browser-login/seccomp.json
+    mem_limit: 896m
+    pids_limit: 384
+    shm_size: 128m
+    stop_grace_period: 30s
   artemis-web:
     build: ./frontend
     depends_on:
@@ -152,6 +169,7 @@ secrets:
 volumes:
   memory-data:
   browser-socket:
+  browser-profile:
   postgres-data:
   openbao-data:
 networks:
@@ -164,6 +182,7 @@ networks:
   bridge-internal:
     internal: true
   bridge-egress: {}
+  browser-login-egress: {}
   seerr:
     external: true
     name: seerr_default
