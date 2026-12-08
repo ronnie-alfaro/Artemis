@@ -75,10 +75,14 @@ def run() -> int:
                 "websockify", "--web=/usr/share/novnc", "6080", "127.0.0.1:5901",
             ])
             processes.append(proxy)
+            browser_profile = PROFILE / "chromium"
+            # The volume lock guarantees these Chromium markers are stale.
+            for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+                (browser_profile / name).unlink(missing_ok=True)
             browser = subprocess.Popen([
                 "chromium", "--disable-setuid-sandbox", "--password-store=basic",
                 "--no-first-run", "--no-default-browser-check", "--disable-sync",
-                f"--user-data-dir={PROFILE / 'chromium'}",
+                f"--user-data-dir={browser_profile}",
                 "--window-position=0,0", "--window-size=1280,800", LOGIN_URL,
             ])
             processes.append(browser)
