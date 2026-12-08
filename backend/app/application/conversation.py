@@ -14,8 +14,13 @@ from app.agents.browser import browser_result_observed
 from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
+from app.application.substack_chat import (
+    BROWSER_HELP,
+    SUBSTACK_CAPABILITY,
+    SubstackChat,
+    read_observed,
+)
 from app.application.substack_chat import SKILL as SUBSTACK_SKILL
-from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat, read_observed
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
@@ -29,7 +34,12 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
+from app.domain.skills import (
+    BROWSER_CAPABILITY,
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    USGS_CAPABILITY,
+)
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.piper_tts import VOICE_INSTRUCTIONS
@@ -105,7 +115,10 @@ class ConversationAgent:
         if self.substack_chat and await self.substack_chat.available(
             message.channel.name, message.channel.agent_name or "", message.conversation_id,
         ):
-            skills.append(SUBSTACK_SKILL)
+            substack = SUBSTACK_SKILL.copy()
+            if any(skill["capability"] == BROWSER_CAPABILITY for skill in skills):
+                substack["help"] += " " + BROWSER_HELP
+            skills.append(substack)
         return skills
 
     async def run(self, request: AgentRequest) -> AgentResponse:

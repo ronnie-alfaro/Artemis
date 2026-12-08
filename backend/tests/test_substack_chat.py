@@ -132,3 +132,36 @@ async def test_article_heart_uses_reader_surface_and_verifies_result(monkeypatch
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         assert await chat._like(client, target) == "Me gusta confirmado en Substack."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "allowed", "fallback"), [
+    (404, True, True), (404, False, False), (401, True, False),
+    (403, True, False), (429, True, False),
+])
+async def test_substack_uses_assigned_browser_for_public_read_fallback(
+    monkeypatch, status, allowed, fallback,
+) -> None:
+    from app.application import substack_chat
+
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+    request = httpx.Request("GET", "https://substack.com/api/v1/reader/comment/393026837")
+    response = httpx.Response(status, request=request)
+    monkeypatch.setattr(chat, "_read", AsyncMock(side_effect=httpx.HTTPStatusError(
+        "Substack request denied", request=request, response=response,
+    )))
+    browser = AsyncMock(return_value=("Una Note", "Texto público"))
+    monkeypatch.setattr(substack_chat, "read_public_page", browser)
+
+    result = await chat.execute(
+        '{"action":"read"}', f"Lee {NOTE}", uuid4(), [], browser_allowed=allowed,
+    )
+
+    if fallback:
+        browser.assert_awaited_once_with(NOTE)
+        data = json.loads(result.removeprefix(READ_PREFIX))
+        assert data["fuente"] == "playwright_publico"
+        assert data["texto"] == "Texto público"
+    else:
+        browser.assert_not_awaited()
+        assert not result.startswith(READ_PREFIX)

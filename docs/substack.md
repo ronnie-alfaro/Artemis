@@ -105,3 +105,17 @@ Al enviar solo un enlace directo, delegas en Artemis decidir si le da
 Me gusta después de leerlo. Si haces una petición que contiene el enlace,
 Artemis solo puede reaccionar si tu petición incluye esa autorización. Se admiten enlaces directos a Notes de `substack.com`
 y a artículos de publicaciones alojadas en `*.substack.com/p/…`.
+
+## Lectura de enlaces desde WhatsApp
+
+La habilidad de Substack intenta leer el enlace con su API de lectura.
+Si el canal tiene asignada la habilidad de Playwright y la API no encuentra
+el contenido o lo devuelve sin texto utilizable, Substack puede leer la
+página pública con el navegador aislado. La lectura indica si el texto
+proviene de la API o de Playwright. Ante un rechazo de acceso o límite de
+frecuencia, la operación termina.
+
+Esta lectura pública usa HTML disponible sin sesión y puede omitir
+comentarios que se cargan de forma dinámica. El perfil persistente de
+noVNC sigue disponible para acceso manual. Las publicaciones de Notes
+continúan usando Buffer.

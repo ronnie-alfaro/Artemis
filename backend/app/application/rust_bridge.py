@@ -36,7 +36,12 @@ from app.domain.models import (
     OutgoingMessage,
     utcnow,
 )
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
+from app.domain.skills import (
+    BROWSER_CAPABILITY,
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    USGS_CAPABILITY,
+)
 from app.infrastructure.conversation_bridge import (
     OUTBOX_IMAGE,
     BridgeSettings,
@@ -464,6 +469,9 @@ class RustBridge:
                     return
                 result = await self.substack_chat.execute(
                     command, payload["text"], row["id"], observations,
+                    browser_allowed=BROWSER_CAPABILITY in allowed and any(
+                        skill["capability"] == BROWSER_CAPABILITY for skill in payload["skills"]
+                    ),
                 )
             else:
                 result = "Substack no está disponible para este turno."
