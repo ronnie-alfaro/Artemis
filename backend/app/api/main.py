@@ -18,6 +18,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from app.agents.antigravity import AntigravityAgent
+from app.agents.browser import BrowserAgent
 from app.agents.codex import CodexAgent
 from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
@@ -120,6 +121,7 @@ from app.domain.seerr import (
     SeerrSettings,
 )
 from app.domain.skills import (
+    BROWSER_CAPABILITY,
     MEMORY_CAPABILITY,
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
@@ -203,6 +205,8 @@ def build_orchestrator(
     for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
+    browser_agent = BrowserAgent()
+    agents.register(browser_agent)
     memory_agent = MemoryAgent(tools, approvals)
     agents.register(memory_agent)
     client = seerr_client or UnconfiguredSeerrClient()
@@ -256,7 +260,7 @@ def build_orchestrator(
             capability.name: capability.help_text or capability.description
             for agent in (
                 *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-                google_agent, reminders_agent, usgs_agent,
+                google_agent, reminders_agent, usgs_agent, browser_agent,
             )
             for capability in agent.definition.capabilities
         }
@@ -901,6 +905,7 @@ def create_app() -> FastAPI:
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
             USGS_CAPABILITY: True,
+            BROWSER_CAPABILITY: BrowserAgent().available,
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(service_secret("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,

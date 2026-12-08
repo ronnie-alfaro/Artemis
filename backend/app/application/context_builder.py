@@ -10,6 +10,7 @@ from typing import Any
 from app.application.substack_chat import SUBSTACK_CAPABILITY
 from app.domain.chart_reply import CHART_CAPABILITY, chart_requested
 from app.domain.context_builder import ContextInput, ContextSettings
+from app.domain.skills import BROWSER_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.context_store import ContextStore
 from app.infrastructure.memory_manager import MemoryManager
@@ -140,6 +141,10 @@ class ContextSource:
             skill["capability"] == SUBSTACK_CAPABILITY for skill in context["skills"]
         ):
             required_tools.append(SUBSTACK_CAPABILITY)
+        if "https://" in context["message"] and any(
+            skill["capability"] == BROWSER_CAPABILITY for skill in context["skills"]
+        ):
+            required_tools.append(BROWSER_CAPABILITY)
         data = ContextInput(
             core=core, extended=extended, instructions=instructions, history=history,
             greeting=context["greeting"], message=context["message"],

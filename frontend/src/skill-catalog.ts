@@ -191,6 +191,19 @@ export const skillCatalog: Skill[] = [
       { title: "Revisar el resultado", description: "Consulta el progreso y los cambios de las tareas recientes.", icon: "clock" },
     ],
   },
+  {
+    id: "browser", name: "Playwright", category: "Navegación", icon: "search",
+    service: "Navegador de Artemis",
+    description: "Lee páginas públicas desde los canales de Artemis.",
+    workflow: { title: "Leer una página desde el chat", steps: [
+      { title: "Asigna Playwright", description: "Activa la habilidad en Agentes." },
+      { title: "Comparte un enlace", description: "Envía una URL pública HTTPS al chat." },
+      { title: "Pide lo que necesitas", description: "Artemis puede explicar el texto que encontró." },
+    ]},
+    capabilities: [
+      { title: "Leer una página", description: "Extrae el título y texto visible de la página.", icon: "search" },
+    ],
+  },
 ];
 
 export const terraquake: Skill = {

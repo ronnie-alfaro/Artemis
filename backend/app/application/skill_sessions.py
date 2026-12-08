@@ -16,6 +16,7 @@ from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
 from app.domain.models import IncomingMessage, ReactionOption
 from app.domain.reminders import CANCEL_SCHEDULE, RELATIVE_NOTICE
 from app.domain.skills import (
+    BROWSER_CAPABILITY,
     GOOGLE_CAPABILITY,
     MEMORY_CAPABILITY,
     REMINDERS_CAPABILITY,
@@ -27,6 +28,7 @@ from app.domain.skills import (
 )
 
 SKILL_CAPABILITIES = {
+    "browser": BROWSER_CAPABILITY,
     "google": GOOGLE_CAPABILITY,
     "reminders": REMINDERS_CAPABILITY,
     "memory": MEMORY_CAPABILITY,
@@ -80,6 +82,7 @@ class SkillSessionRouter:
                 if capability in allowed or (
                     not allowed and capability not in {
                         CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY,
+                        BROWSER_CAPABILITY,
                     }
                 )}
 

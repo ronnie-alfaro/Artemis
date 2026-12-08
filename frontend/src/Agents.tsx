@@ -91,6 +91,7 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     "usenet.downloads": "Buscar y gestionar descargas · Usenet",
     "antigravity.assistant": "Desarrollo y tareas del proyecto · AGY",
     "codex.assistant": "Asistencia y herramientas · Codex",
+    "browser.read": "Navegador · Playwright",
     "usgs.earthquakes": "Temblores y actividad sísmica · USGS",
   }[skill] ?? skill);
   const skillsChanged = boundSkills.length !== savedSkills.length || boundSkills.some(skill => !savedSkills.includes(skill));

@@ -13,6 +13,7 @@ import asyncpg
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from app.agents.browser import browser_result_observed
 from app.application.channels import ChannelController
 from app.application.context_builder import ContextSource, redact
 from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
@@ -259,13 +260,15 @@ class RustBridge:
         ):
             allowed = [*allowed, SUBSTACK_CAPABILITY]
         external_read = read_observed(observations)
+        browser_read = browser_result_observed(observations)
         skills = [
             skill for skill in payload["skills"] if skill["capability"] in allowed
+            and not browser_read
             and (not external_read or skill["capability"] == SUBSTACK_CAPABILITY)
         ]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
-        if row["channel"] == "whatsapp" and not external_read:
+        if row["channel"] == "whatsapp" and not external_read and not browser_read:
             skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
             assigned_skills.extend(_IMAGE_CONTRACTS)
         order = await self.store.providers(row["channel"], row["bot"])
@@ -309,12 +312,13 @@ class RustBridge:
                 context_results=[
                     {"capability": item["capability"], "result": redact(item["result"][:700])}
                     for item in observations if item["capability"] != SUBSTACK_CAPABILITY
+                    and not browser_result_observed([item])
                 ],
             )
         else:
             results = "\n\n".join(
                 item["result"] for item in observations
-                if not read_observed([item])
+                if not read_observed([item]) and not browser_result_observed([item])
             )
             await self.store.finish(row, (results + "\n\n" if results else "") + BASIC, None)
 
@@ -448,7 +452,9 @@ class RustBridge:
             keep_for_chart = keep_for_chart or chart_requested(
                 payload["text"], await self.store.history(row),
             )
-        if capability == SUBSTACK_CAPABILITY:
+        if browser_result_observed(observations):
+            result = "La lectura de Playwright permite responder al usuario."
+        elif capability == SUBSTACK_CAPABILITY:
             if self.substack_chat and len(observations) < 4 and any(
                 skill["capability"] == capability for skill in payload["skills"]
             ) and await self.substack_chat.available(

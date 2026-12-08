@@ -4,6 +4,7 @@ services:
     group_add: ["10002"]
     volumes:
       - memory-data:/data/memory
+      - browser-socket:/run/artemis-browser:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/service-secrets:/run/artemis-service-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/bridge-secrets:/run/artemis-bridge-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
@@ -50,6 +51,19 @@ services:
       interval: 15s
       timeout: 3s
       retries: 5
+  artemis-browser:
+    build: ./infra/browser
+    restart: unless-stopped
+    network_mode: none
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [browser-socket:/run/artemis-browser]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    pids_limit: 100
+    shm_size: 128m
   artemis-web:
     build: ./frontend
     depends_on:
@@ -137,6 +151,7 @@ secrets:
     file: ${ARTEMIS_POSTGRES_PASSWORD_PATH:-/var/lib/artemis-postgres/password}
 volumes:
   memory-data:
+  browser-socket:
   postgres-data:
   openbao-data:
 networks:

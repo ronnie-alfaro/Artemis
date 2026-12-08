@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from app.agents.browser import browser_result_observed
 from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
@@ -234,7 +235,9 @@ class ConversationSkillWorker:
         allowed = await runtime.capabilities()
         capability = job.decision.get("capability", "")
         command = job.decision.get("command", "").strip()
-        if capability == SUBSTACK_CAPABILITY:
+        if browser_result_observed(job.observations):
+            result = "La lectura de Playwright permite responder al usuario."
+        elif capability == SUBSTACK_CAPABILITY:
             if self.substack_chat and len(job.observations) < 4 and any(
                 skill["capability"] == capability for skill in job.skills
             ) and await self.substack_chat.available(
