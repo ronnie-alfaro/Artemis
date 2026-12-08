@@ -117,7 +117,7 @@ async def send_discussion(
                 "content": paragraphs,
             },
             "parent_id": action.parent_id, "tabId": "for-you",
-            "surface": "feed", "replyMinimumRole": "everyone",
+            "surface": "permalink", "replyMinimumRole": "everyone",
         }
     else:
         origin = f"https://{action.publication}.substack.com"

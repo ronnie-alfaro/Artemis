@@ -51,7 +51,7 @@ async def test_verify_substack_session(
     (
         NoteReply(parent_id=20, body="Una respuesta"),
         "https://substack.com/api/v1/comment/feed",
-        {"parent_id": 20, "surface": "feed"}, {"id": 21, "parent_id": 20},
+        {"parent_id": 20, "surface": "permalink"}, {"id": 21, "parent_id": 20},
     ),
 ])
 async def test_send_discussion(action, url, expected_body, upstream) -> None:
