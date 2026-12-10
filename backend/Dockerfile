@@ -1,4 +1,4 @@
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
 WORKDIR /build
 COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /bin/uv
 COPY pyproject.toml uv.lock ./
@@ -6,7 +6,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 RUN --mount=type=cache,target=/root/.cache/uv \
     UV_HTTP_TIMEOUT=90 UV_CONCURRENT_DOWNLOADS=4 uv sync --locked --no-dev --no-install-project
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PATH="/opt/venv/bin:$PATH"
 ENV ARTEMIS_EMBEDDING_MODEL_PATH=/opt/models/all-MiniLM-L6-v2
 ENV ARTEMIS_EMBEDDINGS_OFFLINE=true
