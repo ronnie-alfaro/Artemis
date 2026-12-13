@@ -102,6 +102,11 @@ class ContextSource:
         history, summary, summarized = await self.store.history(
             row, history_options, persist=persist,
         )
+        # Tool payloads stay in the summary checkpoint. The model already saw them as the reply.
+        history = [
+            {key: value for key, value in turn.items() if key != "context_results"}
+            for turn in history
+        ]
         extended = context["persona"] or DEFAULT_PERSONA
         max_core = min(item.components["core"].maximum for item in entries)
         core = context.get("persona_core") or propose_core(extended, max_core)
@@ -123,10 +128,9 @@ class ContextSource:
             "assigned_skills", [skill["capability"] for skill in context["skills"]],
         ))
         instructions += (
-            "\nInventario completo de habilidades conversacionales asignadas a este bot: "
-            f"{inventory or 'ninguna'}. Enumera todas al responder qué puedes hacer. "
-            "El bloque tools contiene los contratos utilizables en este turno. "
-            "Una habilidad fuera de tools sigue asignada aunque su contrato no esté visible."
+            f"\nHabilidades asignadas: {inventory or 'ninguna'}. "
+            "Si preguntan qué puedes hacer, enuméralas todas. "
+            "Si un contrato no aparece, la habilidad sigue asignada."
         )
         data = ContextInput(
             core=core, extended=extended, instructions=instructions, history=history,
