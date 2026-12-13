@@ -12,6 +12,7 @@ from app.application.substack_chat import (
     SKILL,
     SUBSTACK_CAPABILITY,
     SubstackChat,
+    target_in,
 )
 from app.infrastructure.buffer_http import publish_buffer_note
 
@@ -152,6 +153,10 @@ async def test_substack_uses_assigned_browser_for_public_read_fallback(
     )))
     browser = AsyncMock(return_value=("Una Note", "Texto público"))
     monkeypatch.setattr(substack_chat, "read_public_page", browser)
+    comments = AsyncMock(return_value=([
+        {"id": 55, "autor": "Ana", "texto": "hola", "responde_a": 393026837},
+    ], None))
+    monkeypatch.setattr(chat, "_comments", comments)
 
     result = await chat.execute(
         '{"action":"read"}', f"Lee {NOTE}", uuid4(), [], browser_allowed=allowed,
@@ -159,9 +164,265 @@ async def test_substack_uses_assigned_browser_for_public_read_fallback(
 
     if fallback:
         browser.assert_awaited_once_with(NOTE)
+        comments.assert_awaited_once()
+        assert comments.await_args.args[1] == "393026837"
         data = json.loads(result.removeprefix(READ_PREFIX))
         assert data["fuente"] == "playwright_publico"
         assert data["texto"] == "Texto público"
+        assert data["comentarios"][0]["id"] == 55
     else:
         browser.assert_not_awaited()
+        comments.assert_not_awaited()
         assert not result.startswith(READ_PREFIX)
+
+
+def _reading(author: str = "lector") -> list[dict[str, str]]:
+    return [{
+        "capability": SUBSTACK_CAPABILITY,
+        "result": READ_PREFIX + json.dumps({
+            "nota": 393026837,
+            "autor_nota": author,
+            "comentarios": [{
+                "id": 55, "autor": "Ana", "texto": "hola", "responde_a": 393026837,
+            }],
+        }),
+    }]
+
+
+def test_note_link_keeps_the_author() -> None:
+    own = target_in("https://substack.com/@yosoyartemisa/note/c-12")
+    other = target_in("https://substack.com/profile/lector/note/c-12")
+    assert own is not None and own.author == "yosoyartemisa" and own.identifier == "12"
+    assert other is not None and other.author == "lector"
+
+
+@pytest.mark.asyncio
+async def test_comment_uses_the_note_in_the_user_link(monkeypatch) -> None:
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+    discuss = AsyncMock(return_value="Comentario publicado en la Note.")
+    monkeypatch.setattr(chat, "_discuss", discuss)
+    message = f"Comenta esta nota {NOTE}"
+    result = await chat.execute(
+        '{"action":"comment","text":"Qué buena idea.","parent_id":1}',
+        message, uuid4(), _reading(),
+    )
+    assert result == "Comentario publicado en la Note."
+    assert discuss.await_args.args[1] == 393026837
+    assert discuss.await_args.kwargs["reply"] is False
+    bare = await chat.execute(
+        '{"action":"comment","text":"Qué buena idea."}', NOTE, uuid4(), _reading(),
+    )
+    assert "explícitamente" in bare
+    assert discuss.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_reply_uses_only_a_comment_from_the_reading(monkeypatch) -> None:
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+    discuss = AsyncMock(return_value="Respuesta publicada en la Note.")
+    monkeypatch.setattr(chat, "_discuss", discuss)
+    message = f"Responde el comentario de Ana {NOTE}"
+    result = await chat.execute(
+        '{"action":"reply","text":"Gracias por leerlo.","parent_id":55}',
+        message, uuid4(), _reading(),
+    )
+    assert "Respuesta publicada" in result
+    assert discuss.await_args.args[1] == 55
+    assert discuss.await_args.kwargs["reply"] is True
+    rejected = await chat.execute(
+        '{"action":"reply","text":"Gracias.","parent_id":999}',
+        message, uuid4(), _reading(),
+    )
+    assert "no está en la lectura" in rejected
+    denied = await chat.execute(
+        '{"action":"reply","text":"Gracias.","parent_id":55}',
+        f"No respondas el comentario {NOTE}", uuid4(), _reading(),
+    )
+    assert "explícitamente" in denied
+    assert discuss.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_own_note_accepts_a_reply_and_refuses_another_comment(monkeypatch) -> None:
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+    discuss = AsyncMock(return_value="Respuesta publicada en la Note.")
+    monkeypatch.setattr(chat, "_discuss", discuss)
+    own = "https://substack.com/@yosoyartemisa/note/c-393026837"
+    refused = await chat.execute(
+        '{"action":"comment","text":"Otra idea."}',
+        f"Comenta esta nota {own}", uuid4(), _reading("yosoyartemisa"),
+    )
+    assert "propia Note" in refused
+    replied = await chat.execute(
+        '{"action":"reply","text":"Gracias.","parent_id":55}',
+        f"Responde el comentario de Ana {own}", uuid4(), _reading("yosoyartemisa"),
+    )
+    assert "Respuesta publicada" in replied
+    discuss.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_note_read_includes_comment_identifiers(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(substack_chat, "protected_service_secret", lambda _: "")
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/replies"):
+            assert request.url.params["comment_id"] == "393026837"
+            assert request.headers.get("cookie") is None
+            return httpx.Response(200, json={"commentBranches": [{
+                "comment": {"id": 55, "name": "Ana", "body": "Hola   Artemis"},
+                "descendantComments": [{
+                    "comment": {"id": 56, "name": "Luis", "body": "De acuerdo", "deleted": False},
+                }],
+            }]})
+        return httpx.Response(200, json={"item": {"comment": {
+            "id": 393026837, "body": "Texto de la note", "handle": "lector", "name": "Lector",
+        }}})
+
+    target = target_in(NOTE)
+    assert target is not None
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result = await chat._read_for_chat(client, target, False)
+    data = json.loads(result.removeprefix(READ_PREFIX))
+    assert data["autor_nota"] == "lector"
+    assert data["comentarios"] == [
+        {"id": 55, "autor": "Ana", "texto": "Hola Artemis", "responde_a": 393026837},
+        {"id": 56, "autor": "Luis", "texto": "De acuerdo", "responde_a": 55},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_comment_read_retries_without_session_after_rejection(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    chat = SubstackChat(LiteraryWorkshop(), AsyncMock(return_value=True))
+    cookies: list[str | None] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        cookies.append(request.headers.get("cookie"))
+        if request.headers.get("cookie"):
+            return httpx.Response(401)
+        return httpx.Response(200, json={"commentBranches": [{
+            "comment": {"id": 55, "name": "Ana", "body": "Hola"},
+        }]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        comments, notice = await chat._comments(client, "393026837")
+    assert notice is None
+    assert comments[0]["id"] == 55
+    assert cookies == ["connect.sid=s%3Atest; substack.sid=s%3Atest", None]
+
+
+class _Context:
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+    async def __aenter__(self) -> object:
+        return self.value
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+class _Connection:
+    def __init__(self, store: dict[str, object]) -> None:
+        self.store = store
+
+    def transaction(self) -> _Context:
+        return _Context(None)
+
+    async def execute(self, sql: str, *args: object) -> None:
+        if "INSERT" in sql:
+            self.store["fingerprint"] = args[0]
+            self.store["state"] = "pending"
+
+    async def fetchrow(self, _sql: str, fingerprint: str) -> dict[str, object] | None:
+        if self.store.get("fingerprint") == fingerprint:
+            return {"state": self.store["state"]}
+        return None
+
+    async def fetchval(self, _sql: str) -> bool:
+        return bool(self.store.get("limited"))
+
+
+class _Pool:
+    def __init__(self) -> None:
+        self.store: dict[str, object] = {}
+        self.connection = _Connection(self.store)
+
+    def acquire(self) -> _Context:
+        return _Context(self.connection)
+
+    async def execute(self, _sql: str, *args: object) -> None:
+        self.store["state"] = args[1]
+        self.store["remote_id"] = args[2]
+
+
+@pytest.mark.asyncio
+async def test_discussion_posts_with_the_verified_session_and_blocks_repeats(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+    posted = False
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal posted
+        if request.url.path.endswith("/profile/self"):
+            assert request.headers["cookie"] == "connect.sid=s%3Atest; substack.sid=s%3Atest"
+            return httpx.Response(200, json={"handle": "yosoyartemisa"})
+        body = json.loads(request.content)
+        assert request.url.path == "/api/v1/comment/feed"
+        assert body["parent_id"] == 55
+        assert body["surface"] == "permalink"
+        assert body["bodyJson"]["content"][0]["content"][0]["text"] == "Gracias."
+        posted = True
+        return httpx.Response(200, json={"id": 90, "parent_id": 55})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        first = await chat._discuss(
+            client, 55, "Gracias.", reply=True, url=NOTE,
+        )
+        second = await chat._discuss(
+            client, 55, "Gracias.", reply=True, url=NOTE,
+        )
+    assert first == f"Respuesta publicada en la Note {NOTE}."
+    assert posted
+    assert pool.store["state"] == "sent"
+    assert pool.store["remote_id"] == 90
+    assert "ya se registró" in second
+
+
+@pytest.mark.asyncio
+async def test_discussion_stops_at_the_local_limit(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    pool.store["limited"] = True
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/profile/self"):
+            return httpx.Response(200, json={"handle": "yosoyartemisa"})
+        raise AssertionError(request.url.path)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
+    assert "límite" in result
+    assert "fingerprint" not in pool.store

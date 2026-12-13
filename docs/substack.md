@@ -95,6 +95,8 @@ canal de Buffer y configurada la sesión de Substack, ejemplos de uso:
 
 - «Haz una Note en Substack sobre esto que hablamos».
 - «Lee esta Note y, si te gusta, dale Me gusta» seguido del enlace.
+- «Comenta esta Note» seguido del enlace de otra cuenta.
+- «Responde el comentario de Ana en esta Note» seguido del enlace.
 - «Lee este artículo y dime qué piensas» seguido de su enlace.
 
 Artemis redacta con la personalidad y el contexto de la conversación.
@@ -106,6 +108,16 @@ Me gusta después de leerlo. Si haces una petición que contiene el enlace,
 Artemis solo puede reaccionar si tu petición incluye esa autorización. Se admiten enlaces directos a Notes de `substack.com`
 y a artículos de publicaciones alojadas en `*.substack.com/p/…`.
 
+Para comentar, pide explícitamente un comentario en la Note de otra cuenta.
+Artemis lee el hilo y publica el texto con la sesión verificada. El
+identificador de la Note sale del enlace del mensaje. Para responder un
+comentario, nómbralo en la petición: el identificador tiene que figurar en
+la lectura de ese turno. Una Note de la propia cuenta no recibe otro
+comentario por esta vía; sí puede recibir respuesta a un comentario del hilo.
+Un enlace solo, o una opinión destinada al chat, no publica nada. El límite
+es un intento por minuto y cinco por día. Un texto idéntico al mismo
+comentario no se reenvía.
+
 ## Lectura de enlaces desde WhatsApp
 
 La habilidad de Substack intenta leer el enlace con su API de lectura.
@@ -116,6 +128,10 @@ proviene de la API o de Playwright. Ante un rechazo de acceso o límite de
 frecuencia, la operación termina.
 
 Esta lectura pública usa HTML disponible sin sesión y puede omitir
-comentarios que se cargan de forma dinámica. El perfil persistente de
-noVNC sigue disponible para acceso manual. Las publicaciones de Notes
-continúan usando Buffer.
+comentarios que se cargan de forma dinámica. Cuando el enlace es una Note,
+los comentarios se piden aparte a
+`GET /api/v1/reader/comment/{id}/replies` para conservar sus identificadores.
+El comentario y la respuesta se publican con
+`POST /api/v1/comment/feed` y el `parent_id` de la Note o del comentario.
+El perfil persistente de noVNC sigue disponible para acceso manual. Las
+publicaciones de Notes continúan usando Buffer.

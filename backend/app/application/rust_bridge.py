@@ -476,7 +476,10 @@ class RustBridge:
             else:
                 result = "Substack no está disponible para este turno."
         elif read_observed(observations):
-            result = "La lectura externa solo permite decidir sobre el Me gusta de este enlace."
+            result = (
+                "La lectura externa solo permite decidir el Me gusta "
+                "o un comentario pedido sobre este enlace."
+            )
         elif (capability in _IMAGE_CONTRACTS and whatsapp
                 and len(observations) < 4):
             try:
