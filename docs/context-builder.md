@@ -16,7 +16,7 @@ operaciones y la revalidación de capacidades y aprobaciones siguen en Python.
 
 ## Activación y configuración
 
-La optimización está desactivada por defecto. Para habilitar el panel configura
+La optimización está activa por defecto; un ajuste guardado en un ámbito puede desactivarla. Para habilitar el panel configura
 `ARTEMIS_ADMIN_TOKEN` en la API o localmente mediante el entorno de Compose.
 Configura `ARTEMIS_CONTEXT_TOKEN` con un secreto aleatorio de al menos 32
 caracteres en ambos servicios. Compose entrega ese valor a la API y al bridge.
