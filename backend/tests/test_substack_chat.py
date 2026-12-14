@@ -341,6 +341,8 @@ class _Connection:
         if "INSERT" in sql:
             self.store["fingerprint"] = args[0]
             self.store["state"] = "pending"
+        elif "state='pending'" in sql:
+            self.store["state"] = "pending"
 
     async def fetchrow(self, _sql: str, fingerprint: str) -> dict[str, object] | None:
         if self.store.get("fingerprint") == fingerprint:
@@ -426,3 +428,73 @@ async def test_discussion_stops_at_the_local_limit(monkeypatch) -> None:
         result = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
     assert "límite" in result
     assert "fingerprint" not in pool.store
+
+
+def _profile_or_reject(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/profile/self"):
+        return httpx.Response(200, json={"handle": "yosoyartemisa"})
+    assert request.url.path == "/api/v1/comment/feed"
+    return httpx.Response(403, json={"error": "forbidden"})
+
+
+@pytest.mark.asyncio
+async def test_rejected_comment_is_published_in_the_signed_in_browser(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    browser = AsyncMock(return_value="sent")
+    monkeypatch.setattr(substack_chat, "publish_note_comment", browser)
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_profile_or_reject)) as client:
+        result = await chat._discuss(client, 55, "Gracias.", reply=False, url=NOTE)
+    assert result == f"Comentario publicado en la Note {NOTE}."
+    browser.assert_awaited_once_with(NOTE, "Gracias.")
+    assert pool.store["state"] == "sent"
+    assert pool.store["remote_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_rejected_comment_without_a_browser_keeps_the_rejection(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    monkeypatch.setattr(
+        substack_chat, "publish_note_comment", AsyncMock(return_value="unavailable"),
+    )
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_profile_or_reject)) as client:
+        result = await chat._discuss(client, 55, "Gracias.", reply=False, url=NOTE)
+    assert result == "Substack rechazó el comentario."
+    assert pool.store["state"] == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_comment_can_be_retried_in_the_browser(monkeypatch) -> None:
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    browser = AsyncMock(side_effect=["needs_login", "sent"])
+    monkeypatch.setattr(substack_chat, "publish_note_comment", browser)
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_profile_or_reject)) as client:
+        first = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
+        second = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
+    assert "noVNC" in first
+    assert second == f"Respuesta publicada en la Note {NOTE}."
+    assert browser.await_args_list[0].args[0] == "https://substack.com/note/c-55"
+    assert pool.store["state"] == "sent"

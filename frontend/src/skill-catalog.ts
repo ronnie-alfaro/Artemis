@@ -212,7 +212,7 @@ export const skillCatalog: Skill[] = [
     workflow: { title: "Comentar una Note desde el chat", steps: [
       { title: "Envías el enlace", description: "Pide un comentario o una respuesta y acompáñalo con la Note." },
       { title: "Artemis lee el hilo", description: "Recupera el texto y los comentarios con su identificador." },
-      { title: "Publica tu pedido", description: "Comenta la Note de otra cuenta o responde un comentario del hilo." },
+      { title: "Publica tu pedido", description: "Comenta la Note de otra cuenta o responde un comentario del hilo. Si la API lo rechaza, lo intenta el navegador con la sesión iniciada." },
     ]},
     capabilities: [
       { title: "Leer y reaccionar", description: "Lee la Note o el artículo y puede dar Me gusta si el mensaje lo autoriza.", icon: "search" },

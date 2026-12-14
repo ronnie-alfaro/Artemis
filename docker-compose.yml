@@ -5,6 +5,7 @@ services:
     volumes:
       - memory-data:/data/memory
       - browser-socket:/run/artemis-browser:ro
+      - browser-act-socket:/run/artemis-browser-act:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/service-secrets:/run/artemis-service-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/bridge-secrets:/run/artemis-bridge-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
@@ -81,6 +82,24 @@ services:
     pids_limit: 384
     shm_size: 128m
     stop_grace_period: 30s
+  artemis-browser-act:
+    build: ./infra/browser-act
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [browser-login-egress]
+    volumes:
+      - browser-profile:/data/browser-profile
+      - browser-act-socket:/run/artemis-browser-act
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./infra/browser-login/seccomp.json
+    mem_limit: 1280m
+    pids_limit: 384
+    shm_size: 256m
+    stop_grace_period: 20s
   artemis-web:
     build: ./frontend
     depends_on:
@@ -169,6 +188,7 @@ secrets:
 volumes:
   memory-data:
   browser-socket:
+  browser-act-socket:
   browser-profile:
   postgres-data:
   openbao-data:

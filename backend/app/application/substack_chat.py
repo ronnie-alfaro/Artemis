@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from app.agents.browser import read_public_page
 from app.application.literary import LiteraryWorkshop
 from app.domain.tool_calling import Arguments
+from app.infrastructure.browser_act import publish_note_comment
 from app.infrastructure.buffer_http import BUFFER_API_KEY, publish_buffer_note
 from app.infrastructure.service_secrets import protected_service_secret
 from app.infrastructure.substack_http import (
@@ -41,6 +42,7 @@ SKILL = {
         "Si pide responder un comentario, usa "
         '{"action":"reply","text":"respuesta final","parent_id":ID} '
         "con un ID de la lectura de este turno. "
+        "Si la API rechaza el envío, lo publico con el navegador de la sesión ya iniciada. "
         'Comando JSON {"action":"read"} para leer un enlace Substack del mensaje actual. '
         "La lectura de una Note incluye los comentarios visibles y sus identificadores. "
         "Si envió solo el enlace o pidió reaccionar según tu criterio, evalúa la lectura como "
@@ -216,7 +218,8 @@ def editorial_notice(skills: list[dict[str, str]]) -> str:
     return (
         "substack.editorial está disponible en este turno: leer Notes y artículos, "
         "dar Me gusta, publicar Notes, comentar la Note de otra cuenta y "
-        "responder un comentario de esa Note."
+        "responder un comentario de esa Note. Si la API rechaza el comentario, "
+        "lo intenta el navegador con la sesión iniciada."
     )
 
 
@@ -432,7 +435,7 @@ class SubstackChat:
             previous = await connection.fetchrow(
                 "SELECT state FROM substack_discussions WHERE fingerprint=$1", fingerprint,
             )
-            if previous:
+            if previous and previous["state"] != "rejected":
                 return "Este comentario ya se registró. Revisa el hilo antes de repetirlo."
             limited = await connection.fetchval("""
                 SELECT count(*) >= 5
@@ -442,10 +445,16 @@ class SubstackChat:
             """)
             if limited:
                 return "Se alcanzó el límite de comentarios en Substack."
-            await connection.execute("""
-                INSERT INTO substack_discussions (fingerprint, operation, state)
-                VALUES ($1, 'NoteReply', 'pending')
-            """, fingerprint)
+            if previous:
+                await connection.execute(
+                    "UPDATE substack_discussions SET state='pending' WHERE fingerprint=$1",
+                    fingerprint,
+                )
+            else:
+                await connection.execute("""
+                    INSERT INTO substack_discussions (fingerprint, operation, state)
+                    VALUES ($1, 'NoteReply', 'pending')
+                """, fingerprint)
         try:
             outcome, remote_id = await send_discussion(client, configuration, action)
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
@@ -459,8 +468,46 @@ class SubstackChat:
         if outcome == "rate_limited":
             return "Substack limitó la frecuencia de comentarios."
         if outcome == "rejected":
-            return "Substack rechazó el comentario."
+            return await self._browser_comment(fingerprint, parent_id, text, reply, url)
         return "La publicación no quedó confirmada. Revisa el hilo antes de continuar."
+
+    async def _browser_comment(
+        self, fingerprint: str, parent_id: int, text: str, reply: bool, url: str,
+    ) -> str:
+        page = f"https://substack.com/note/c-{parent_id}" if reply else url
+        try:
+            browser = await publish_note_comment(page, text)
+        except (OSError, TimeoutError):
+            browser = "uncertain"
+        pool = self.workshop.pool
+        if browser == "sent" and pool is not None:
+            await pool.execute(
+                """
+                UPDATE substack_discussions SET state=$2, remote_id=$3 WHERE fingerprint=$1
+                """,
+                fingerprint, "sent", None,
+            )
+            kind = "Respuesta publicada" if reply else "Comentario publicado"
+            return f"{kind} en la Note {url}."
+        if browser == "needs_login":
+            return (
+                "Substack rechazó la API y el navegador no tiene la sesión de "
+                "@yosoyartemisa. Ábrela en la ventana de noVNC, inicia sesión y "
+                "pídeme el comentario otra vez."
+            )
+        if browser == "busy":
+            return (
+                "La ventana de inicio de sesión está usando el navegador. "
+                "Ciérrala y pídeme el comentario otra vez."
+            )
+        if browser == "uncertain":
+            return (
+                "La publicación en el navegador no quedó confirmada. "
+                "Revisa el hilo antes de continuar."
+            )
+        if browser == "unavailable":
+            return "Substack rechazó el comentario."
+        return "No pude publicar el comentario en el navegador de Substack."
 
     async def _publish(self, text: str, turn: UUID) -> str:
         pool = self.workshop.pool

@@ -55,3 +55,11 @@ permite acceso al usuario del contenedor. La habilidad de lectura sigue
 usando el navegador aislado. La ventana autenticada queda bajo control
 del operador. El perfil seccomp está basado en el [perfil de Playwright
 1.64.1](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json).
+
+## Comentarios de Substack
+
+`artemis-browser-act` usa ese mismo perfil, sin mostrar la ventana, solo
+cuando la API de Substack rechaza un comentario o una respuesta que el
+usuario pidió. Abre la Note, escribe en el cuadro de comentario y pulsa
+el botón de publicar. No navega fuera de Substack. Si el perfil está
+abierto en noVNC, no lo usa a la vez. La cookie no entra en la conversación.

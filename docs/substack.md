@@ -133,5 +133,9 @@ los comentarios se piden aparte a
 `GET /api/v1/reader/comment/{id}/replies` para conservar sus identificadores.
 El comentario y la respuesta se publican con
 `POST /api/v1/comment/feed` y el `parent_id` de la Note o del comentario.
-El perfil persistente de noVNC sigue disponible para acceso manual. Las
+Si esa API rechaza el envío, Artemis publica el mismo texto con el navegador
+que usa el perfil de `@yosoyartemisa`. Hace falta haber iniciado sesión antes
+en la ventana de noVNC. Si la ventana está abierta, el navegador espera a
+que se cierre. Si no hay sesión, Artemis pide abrirla e intentarlo de nuevo.
+El perfil persistente de noVNC sigue disponible para ese acceso manual. Las
 publicaciones de Notes continúan usando Buffer.
