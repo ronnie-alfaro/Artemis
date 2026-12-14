@@ -13,15 +13,22 @@ import asyncpg
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from app.agents.browser import browser_result_observed
 from app.application.channels import ChannelController
 from app.application.context_builder import ContextSource, redact
 from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
 from app.application.github_sync import is_sync_command
 from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
+from app.application.substack_chat import (
+    SUBSTACK_CAPABILITY,
+    SubstackChat,
+    editorial_notice,
+    read_observed,
+)
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
-from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply
+from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply, chart_requested
 from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
@@ -34,7 +41,12 @@ from app.domain.models import (
     OutgoingMessage,
     utcnow,
 )
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
+from app.domain.skills import (
+    BROWSER_CAPABILITY,
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    USGS_CAPABILITY,
+)
 from app.infrastructure.conversation_bridge import (
     OUTBOX_IMAGE,
     BridgeSettings,
@@ -42,6 +54,7 @@ from app.infrastructure.conversation_bridge import (
     TurnPayload,
 )
 from app.infrastructure.memory_manager import MemoryManager
+from app.infrastructure.piper_tts import VOICE_INSTRUCTIONS, engine, voice_reply
 from app.infrastructure.service_secrets import service_secret
 
 logger = logging.getLogger(__name__)
@@ -78,7 +91,8 @@ INSTRUCTIONS = (
     "«recordar automáticamente » y una cita breve. "
     "No guardes secretos, datos sensibles, preguntas, órdenes, inferencias ni detalles "
     "pasajeros; presentaciones, trato y elogios comunes ya se registran solos. "
-    "Después continúa con la respuesta."
+    "Después continúa con la respuesta. "
+    + VOICE_INSTRUCTIONS
 )
 
 
@@ -133,6 +147,7 @@ class RustBridge:
         self.client = httpx.AsyncClient(timeout=415, trust_env=False)
         self.controllers = controllers
         self.runtime_for = runtime_for
+        self.substack_chat: SubstackChat | None = None
         self.handle = handle
         self.execute_prepared: Callable[
             [IncomingMessage, ExecutionPlan, dict[str, str]], Awaitable[ChatResponse]
@@ -243,16 +258,31 @@ class RustBridge:
         self, row: asyncpg.Record, payload: TurnPayload, observations: list[dict[str, str]],
     ) -> None:
         runtime = self.runtime(row)
-        if runtime is None:
+        if runtime is None and row["channel"] != "web":
             await self.store.finish(row, BASIC, None)
             return
-        allowed = await runtime.capabilities()
-        skills = [skill for skill in payload["skills"] if skill["capability"] in allowed]
+        allowed = await runtime.capabilities() if runtime else []
+        if self.substack_chat and await self.substack_chat.available(
+            row["channel"], row["bot"], row["conversation"],
+        ):
+            allowed = [*allowed, SUBSTACK_CAPABILITY]
+        external_read = read_observed(observations)
+        browser_read = browser_result_observed(observations)
+        skills = [
+            skill for skill in payload["skills"] if skill["capability"] in allowed
+            and not browser_read
+            and (not external_read or skill["capability"] == SUBSTACK_CAPABILITY)
+        ]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
-        if row["channel"] == "whatsapp":
+        if any(skill["capability"] == SUBSTACK_CAPABILITY for skill in skills):
+            if SUBSTACK_CAPABILITY not in assigned_skills:
+                assigned_skills.append(SUBSTACK_CAPABILITY)
+        if row["channel"] == "whatsapp" and not external_read and not browser_read:
             skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
             assigned_skills.extend(_IMAGE_CONTRACTS)
+        notice = editorial_notice(skills)
+        instructions = f"{INSTRUCTIONS}\n{notice}" if notice else INSTRUCTIONS
         order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
@@ -261,13 +291,14 @@ class RustBridge:
             "persona_core": payload.get("persona_core"),
             "persona": payload["persona"], "greeting": payload["greeting"], "skills": skills,
             "assigned_skills": assigned_skills,
+            **({"editorial": notice} if notice else {}),
             "message": payload["text"], "image_context": payload["image_context"],
             "history": await self.store.history(row), "observations": observations,
             "actions_remaining": actions_remaining,
         }
         request = {
             "providers": order,
-            "prompt": INSTRUCTIONS + "\n\n" + json.dumps(context, ensure_ascii=False),
+            "prompt": instructions + "\n\n" + json.dumps(context, ensure_ascii=False),
             "capabilities": [skill["capability"] for skill in skills],
             "actions_remaining": actions_remaining,
         }
@@ -287,12 +318,21 @@ class RustBridge:
                 row, "skill", decision=decision.model_dump(), provider=provider,
             )
         elif decision:
-            await self.store.finish(row, decision.reply, provider, context_results=[
-                {"capability": item["capability"], "result": redact(item["result"][:700])}
-                for item in observations
-            ])
+            reply, mode = voice_reply(decision.reply)
+            await self.store.finish(
+                row, reply, provider,
+                voice_mode="text_only" if payload.get("audio_input") and mode == "text" else mode,
+                context_results=[
+                    {"capability": item["capability"], "result": redact(item["result"][:700])}
+                    for item in observations if item["capability"] != SUBSTACK_CAPABILITY
+                    and not browser_result_observed([item])
+                ],
+            )
         else:
-            results = "\n\n".join(item["result"] for item in observations)
+            results = "\n\n".join(
+                item["result"] for item in observations
+                if not read_observed([item]) and not browser_result_observed([item])
+            )
             await self.store.finish(row, (results + "\n\n" if results else "") + BASIC, None)
 
     async def _decide(self, payload: dict[str, Any], *, context_auth: bool = False) -> Outcome:
@@ -421,7 +461,34 @@ class RustBridge:
         keep_for_chart = (
             whatsapp and decision.get("reply") == CHART_CAPABILITY and len(observations) < 3
         )
-        if (capability in _IMAGE_CONTRACTS and whatsapp
+        if whatsapp and capability in _CHART_SOURCE_SKILLS and len(observations) < 3:
+            keep_for_chart = keep_for_chart or chart_requested(
+                payload["text"], await self.store.history(row),
+            )
+        if browser_result_observed(observations):
+            result = "La lectura de Playwright permite responder al usuario."
+        elif capability == SUBSTACK_CAPABILITY:
+            if self.substack_chat and len(observations) < 4 and any(
+                skill["capability"] == capability for skill in payload["skills"]
+            ) and await self.substack_chat.available(
+                row["channel"], row["bot"], row["conversation"],
+            ):
+                if not await self.store.checkpoint(row, "executing", decision=decision):
+                    return
+                result = await self.substack_chat.execute(
+                    command, payload["text"], row["id"], observations,
+                    browser_allowed=BROWSER_CAPABILITY in allowed and any(
+                        skill["capability"] == BROWSER_CAPABILITY for skill in payload["skills"]
+                    ),
+                )
+            else:
+                result = "Substack no está disponible para este turno."
+        elif read_observed(observations):
+            result = (
+                "La lectura externa solo permite decidir el Me gusta "
+                "o un comentario pedido sobre este enlace."
+            )
+        elif (capability in _IMAGE_CONTRACTS and whatsapp
                 and len(observations) < 4):
             try:
                 image = _IMAGE_CONTRACTS[capability].model_validate_json(command)
@@ -555,8 +622,28 @@ class RustBridge:
             await self.store.delivery_progress(row, 1, True)
             return True
         images = image or []
-        chunks = whatsapp_chunks(row["reply"], 3400)
         count = row["next_chunk"]
+        mode = engine.options.mode(row["channel"], row.get("voice_mode", "text"))
+        text = row["reply"]
+        voice_delivery = row.get("voice_delivery")
+        if not images and text and mode != "text" and voice_delivery is None and count == 0:
+            # An uncertain POST /messages must never be replayed as audio.
+            if not await self.store.reserve_voice_delivery(row):
+                return True
+            voice_delivery = "attempted"
+            try:
+                await runtime.send_voice_reply(recipient, text)
+            except Exception:
+                logger.warning("No se pudo verificar la entrega de voz por WhatsApp")
+            else:
+                if not await self.store.record_voice_delivery(row, voice_only=mode == "voice"):
+                    return True
+                if mode == "voice":
+                    return True
+                voice_delivery = "sent"
+        if voice_delivery == "attempted":
+            text = "No pude verificar el audio. Te lo dejo por escrito.\n\n" + text
+        chunks = whatsapp_chunks(text, 3400)
         total = len(chunks) + len(images)
         if count < len(chunks):
             await asyncio.wait_for(runtime.send_notification(recipient, chunks[count]), timeout=30)

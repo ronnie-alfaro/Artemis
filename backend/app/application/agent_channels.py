@@ -129,6 +129,15 @@ class AgentChannels:
         controller, recipient = target
         await controller.send_notification(recipient, content)
 
+    async def send_voice_reply(self, recipient_id: str, content: str) -> None:
+        target = await self._destination(UUID(recipient_id))
+        if target is None:
+            raise RuntimeError("La conversación de origen no está disponible.")
+        controller, recipient = target
+        if controller.provider != "whatsapp" or controller.runtime is None:
+            raise RuntimeError("El canal de origen no admite voz.")
+        await controller.runtime.send_voice_reply(recipient, content)
+
     async def _destination(self, conversation: UUID) -> tuple[ChannelController, str] | None:
         for controller in tuple(self.controllers()):
             recipient = await controller.recipient_for_conversation(conversation)

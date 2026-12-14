@@ -22,11 +22,11 @@
 .memory-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, .39fr); gap: 16px; margin-top: 16px; }
 .memory-map-stage {
   background:
-    radial-gradient(ellipse at 20% 80%, #153449 0, transparent 50%),
-    radial-gradient(ellipse at 90% 25%, #29234d 0, transparent 52%),
-    #121a2b;
+    radial-gradient(ellipse at 20% 80%, color-mix(in srgb, var(--blue) 32%, transparent) 0, transparent 50%),
+    radial-gradient(ellipse at 90% 25%, color-mix(in srgb, var(--violet) 36%, transparent) 0, transparent 52%),
+    var(--palette-banner, #121a2b);
   color: #eef3ff;
-  border: 1px solid #414d65;
+  border: 1px solid color-mix(in srgb, var(--palette-glow, #414d65) 55%, #121a2b);
   border-radius: 14px;
   min-width: 0;
   overflow: hidden;

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -22,6 +24,24 @@ CHART_SKILL = {
         "en ceros. Si se pide una demostración, identifica los datos como ficticios."
     ),
 }
+_CHART_REQUEST = re.compile(r"\b(?:gr[áa]fic\w*|chart|plot|visualizaci[óo]n)\b", re.I)
+_CHART_FOLLOWUP = re.compile(
+    r"\b(?:magnitud|profundidad|barras|l[íi]nea|solo|entonces|ese|hazlo|adelante)\b", re.I,
+)
+
+
+def chart_requested(message: str, history: Sequence[Mapping[str, object]] = ()) -> bool:
+    if _CHART_REQUEST.search(message):
+        return True
+    if not history or len(message) > 160 or not _CHART_FOLLOWUP.search(message):
+        return False
+    latest = history[-1]
+    return any(
+        isinstance(text, str) and _CHART_REQUEST.search(text) is not None
+        for text in (latest.get("message"), latest.get("reply"))
+    )
+
+
 ChartLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 ChartValue = Annotated[float, Field(allow_inf_nan=False, ge=-1e12, le=1e12)]
 

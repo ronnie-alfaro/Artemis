@@ -61,6 +61,8 @@ pub struct ContextInput {
     pub skills: Vec<Capability>,
     pub observations: Vec<Value>,
     pub approvals: Vec<Approval>,
+    #[serde(default)]
+    pub required_tools: Vec<String>,
     pub actions_remaining: u8,
     pub settings: BTreeMap<String, Settings>,
 }
@@ -108,6 +110,17 @@ fn fold(text: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+fn required_tool(input: &ContextInput, settings: &Settings, capability: &str) -> bool {
+    input.actions_remaining > 0
+        && (input
+            .approvals
+            .iter()
+            .any(|approval| capability.split('.').next() == Some(approval.agent.as_str()))
+            || (settings.components.get("tools").is_some_and(|policy| {
+                policy.enabled && policy.recovery != "never"
+            }) && input.required_tools.iter().any(|id| id == capability)))
 }
 
 fn terms(text: &str) -> BTreeSet<String> {
@@ -159,6 +172,8 @@ fn hints(capability: &str) -> &'static str {
         "github" => "repositorio repositorios issue rama commit",
         "codex" | "antigravity" => "codigo programar implementar",
         "curiosity" => "openapi",
+        "substack" => "nota notas comentario comentarios",
+        "browser" => "navegador pagina",
         _ => "",
     }
 }
@@ -202,12 +217,7 @@ impl CapabilityContextSelector {
                 (score, skill)
             })
             .collect();
-        let required = |skill: &Capability| {
-            input
-                .approvals
-                .iter()
-                .any(|approval| skill.capability.split('.').next() == Some(approval.agent.as_str()))
-        };
+        let required = |skill: &Capability| required_tool(input, settings, &skill.capability);
         ranked.sort_by(|(a_score, a), (b_score, b)| {
             required(b)
                 .cmp(&required(a))
@@ -571,9 +581,12 @@ impl ContextBuilder {
             };
             configured.saturating_add(boost)
         };
+        let protected_catalog = skills
+            .iter()
+            .any(|skill| required_tool(input, settings, &skill.capability));
         ordered.sort_by_key(|(name, _, _)| {
             (
-                name != &"tools" || input.approvals.is_empty(),
+                name != &"tools" || !protected_catalog,
                 std::cmp::Reverse(priority(*name)),
                 *name,
             )
@@ -583,17 +596,14 @@ impl ContextBuilder {
             let mut selected = Vec::new();
             let mut used = 0;
             let policy = settings.components.get(*name)?;
-            let protected_tools =
-                *name == "tools" && !input.approvals.is_empty() && !items.is_empty();
+            let protected_tools = *name == "tools" && protected_catalog;
             if (policy.enabled && policy.recovery != "never") || protected_tools {
                 for (index, item) in items.iter().enumerate() {
                     let required_contract = protected_tools
-                        && input.approvals.iter().any(|approval| {
-                            item.get("capability")
-                                .and_then(Value::as_str)
-                                .and_then(|cap| cap.split('.').next())
-                                == Some(approval.agent.as_str())
-                        });
+                        && item
+                            .get("capability")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| required_tool(input, settings, id));
                     if protected_tools
                         && (!policy.enabled || policy.recovery == "never")
                         && !required_contract
@@ -788,6 +798,7 @@ mod tests {
             ],
             observations: vec![],
             approvals: vec![],
+            required_tools: vec![],
             actions_remaining: 4,
             settings: [("codex".into(), settings.clone()), ("agy".into(), settings)].into(),
         }
@@ -808,6 +819,31 @@ mod tests {
         assert!(context.prompt.contains("favorita"));
         assert!(!context.prompt.lines().any(|line| line == "Matrix"));
         assert!(context.estimated_tokens <= context.input_budget);
+    }
+
+    #[test]
+    fn keeps_requested_chart_contract_with_dynamic_tools_and_a_followup() {
+        let mut input = fixture();
+        input.message = "dame solo el de la magnitud entonces".into();
+        input.required_tools = vec!["charts.render".into(), "private.admin".into()];
+        input.skills.push(Capability {
+            capability: "charts.render".into(),
+            description: "Genera gráficos".into(),
+            help: "Usa valores numéricos para el gráfico".into(),
+            dependencies: String::new(),
+        });
+        let package = ContextBuilder::build(&input, "codex").unwrap();
+        assert_eq!(
+            package.capabilities,
+            ["seerr.media", "karakeep.bookmarks", "charts.render"]
+        );
+        assert!(package.prompt.contains("charts.render"));
+        assert!(package.prompt.contains("valores numéricos"));
+        assert!(!package.prompt.contains("private.admin"));
+        assert!(!package.prompt.contains("buscar Matrix"));
+        assert!(package.estimated_tokens <= package.input_budget);
+        input.actions_remaining = 0;
+        assert!(ContextBuilder::build(&input, "codex").unwrap().capabilities.is_empty());
     }
 
     #[test]

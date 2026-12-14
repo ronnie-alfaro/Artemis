@@ -108,7 +108,7 @@
   color: var(--blue);
   background: color-mix(in srgb, var(--blue) 10%, var(--surface));
 }
-.home-metric:nth-child(2) .home-icon { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.home-metric:nth-child(2) .home-icon { color: var(--success); background: color-mix(in srgb, var(--success) 10%, var(--surface)); }
 .home-metric:nth-child(3) .home-icon { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
 .home-metric-label { font-size: 14px; font-weight: 700; }
 .home-metric > strong { font-size: clamp(26px, 4vw, 36px); line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }

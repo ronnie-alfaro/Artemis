@@ -15,6 +15,11 @@ _ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
 _ID = r"^[A-Za-z0-9_-]{1,48}$"
 _PAGE_SIZE = 150
 _MAX_PAGES = 5
+_COSTA_RICA_REGION = {
+    "minlatitude": 8.0, "maxlatitude": 11.3,
+    "minlongitude": -86.0, "maxlongitude": -82.5,
+}
+_COSTA_RICA_CATALOG_START = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class Query(Arguments):
@@ -23,6 +28,7 @@ class Query(Arguments):
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     radius_km: float | None = Field(default=None, gt=0, le=2000)
+    land_only: bool = False
     start: str | None = Field(default=None, pattern=_ISO_DATE)
     end: str | None = Field(default=None, pattern=_ISO_DATE)
     past_hours: int | None = Field(default=None, ge=1, le=24 * 366)
@@ -39,6 +45,8 @@ class Query(Arguments):
         if (self.radius_km is not None and self.latitude is None
                 and not (self.place or self.country)):
             raise ValueError("El radio necesita una ciudad o coordenadas.")
+        if self.land_only and not (self.place or self.country):
+            raise ValueError("El filtro de epicentros en tierra necesita un país.")
         if self.past_hours and (self.start or self.end):
             raise ValueError("Elige un periodo relativo o fechas de calendario.")
         start = date.fromisoformat(self.start) if self.start else None
@@ -108,6 +116,10 @@ class UsgsError(ValueError):
     pass
 
 
+def _is_costa_rica_region(country: Country | None, query: Query) -> bool:
+    return country is not None and country.label == "Costa Rica" and not query.land_only
+
+
 def location(query: Query) -> tuple[str, dict[str, float], Country | None]:
     if query.latitude is not None and query.longitude is not None:
         radius = query.radius_km or 150
@@ -119,12 +131,16 @@ def location(query: Query) -> tuple[str, dict[str, float], Country | None]:
         return "Mundo", {}, None
     resolved = resolve_place(place, query.country if query.place else None)
     if isinstance(resolved, City):
+        if query.land_only:
+            raise UsgsError("El filtro de epicentros en tierra necesita un país.")
         radius = query.radius_km or 150
         return f"{resolved.label} · radio {radius:g} km", {
             "latitude": resolved.latitude, "longitude": resolved.longitude, "maxradiuskm": radius,
         }, None
     if query.radius_km is not None:
         raise UsgsError("Para buscar por radio, indica una ciudad o coordenadas.")
+    if _is_costa_rica_region(resolved, query):
+        return "Costa Rica y alrededores", dict(_COSTA_RICA_REGION), resolved
     west, south, east, north = resolved.search_bounds
     return f"{resolved.label} · epicentros en tierra", {
         "minlatitude": south, "maxlatitude": north,
@@ -147,8 +163,12 @@ async def search(query: Query, client: httpx.AsyncClient, now: datetime) -> Sear
         if event.properties.products and not event.properties.types:
             event.properties.types = ",".join(event.properties.products)
         return SearchResult(events=[event], label=f"Evento {query.event_id}")
-    label, coordinates, boundary = location(query)
+    label, coordinates, country = location(query)
+    regional = _is_costa_rica_region(country, query)
+    boundary = None if regional else country
     start, end = query.dates(now)
+    if regional and query.start is None and query.end is None and query.past_hours is None:
+        start = _COSTA_RICA_CATALOG_START
     if start > end:
         raise UsgsError("La fecha inicial está después de la final.")
     params: dict[str, str | int | float] = {

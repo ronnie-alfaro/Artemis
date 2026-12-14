@@ -4,7 +4,7 @@ import asyncio
 import os
 import re
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
@@ -18,6 +18,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from app.agents.antigravity import AntigravityAgent
+from app.agents.browser import BrowserAgent
 from app.agents.codex import CodexAgent
 from app.agents.curiosity import CuriosityAgent
 from app.agents.github import GitHubAgent
@@ -37,6 +38,7 @@ from app.api.codex import install_codex_routes
 from app.api.context_builder import router as context_builder_router
 from app.api.conversation_bridge import router as conversation_bridge_router
 from app.api.curiosity import router as curiosity_router
+from app.api.literary import router as literary_router
 from app.api.memory import install_memory_routes
 from app.api.minions import install_minion_routes
 from app.api.notifications import install_notification_routes
@@ -56,8 +58,10 @@ from app.api.operator_auth import (
 )
 from app.api.reminders import install_reminder_routes
 from app.api.skills import install_skill_routes
+from app.api.speech import router as speech_router
 from app.api.usenet import install_usenet_routes
 from app.api.webhooks import install_webhook_routes, is_webhook_ingest
+from app.application.action_policy import ActionPolicy
 from app.application.agent_channels import AgentChannels
 from app.application.antigravity import AntigravityDeliveryWorker, AntigravityQueue
 from app.application.approvals import ApprovalStore
@@ -66,6 +70,7 @@ from app.application.codex import CodexDeliveryWorker, CodexQueue
 from app.application.conversation import ConversationAgent, ConversationSkillWorker
 from app.application.image_ingestion import ImageIngestion
 from app.application.interaction_memory import InteractionMemory
+from app.application.literary import LiteraryWorkshop, ProjectQuery, SaveManuscript
 from app.application.minions import LocalExecutor, MinionDispatcher
 from app.application.native_tools import NativeTools
 from app.application.notifications import NotificationService
@@ -82,6 +87,8 @@ from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
 from app.application.skill_sessions import SkillSessionRouter
+from app.application.substack_chat import SKILL as SUBSTACK_SKILL
+from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat
 from app.application.webhook_notifications import WebhookNotificationWorker
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.channels import (
@@ -116,6 +123,7 @@ from app.domain.seerr import (
     SeerrSettings,
 )
 from app.domain.skills import (
+    BROWSER_CAPABILITY,
     MEMORY_CAPABILITY,
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
@@ -135,6 +143,7 @@ from app.domain.whatsapp import (
 )
 from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.approval_state import PostgresApprovalStore
+from app.infrastructure.buffer_http import BUFFER_API_KEY
 from app.infrastructure.channel_config import PostgresChannelConfigurationStore
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
@@ -152,11 +161,13 @@ from app.infrastructure.seerr_unconfigured import UnconfiguredSeerrClient
 from app.infrastructure.service_secrets import (
     clear_service_secrets,
     load_service_secrets,
+    protected_service_secret,
     service_secret,
     service_secret_source,
 )
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
+from app.infrastructure.substack_http import SESSION_KEY
 from app.infrastructure.telegram_http import HttpTelegramClient
 from app.infrastructure.tmdb import TmdbClient
 from app.infrastructure.usenet_config import PostgresUsenetConfigurationStore
@@ -169,11 +180,16 @@ from app.tools.codex import CodexTool
 from app.tools.curiosity import CuriosityTool
 from app.tools.github import GitHubTool
 from app.tools.karakeep import KarakeepBookmarkTool
+from app.tools.literary import CAPABILITY as LITERARY_CAPABILITY
+from app.tools.literary import LiteraryTool
 from app.tools.memory_contracts import register_memory_contracts
 from app.tools.notifications import SendNotificationTool
 from app.tools.registry import ToolRegistry
 from app.tools.reminders import CreateReminderTool
 from app.tools.seerr import SeerrRequestTool
+from app.tools.substack import CAPABILITY as SUBSTACK_DISCUSSION
+from app.tools.substack import OPERATIONS as SUBSTACK_OPERATIONS
+from app.tools.substack import DiscussionTool
 from app.tools.terraquake import Query as TerraQuakeQuery
 from app.tools.terraquake import TerraQuakeTool
 from app.tools.tools_memory import MemoryTool
@@ -190,10 +206,12 @@ def build_orchestrator(
 ) -> Orchestrator:
     approvals = ApprovalStore()
     memory = MemoryManager()
-    tools = ToolRegistry(approvals)
+    tools = ToolRegistry(approvals, policy=ActionPolicy(memory))
     for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
+    browser_agent = BrowserAgent()
+    agents.register(browser_agent)
     memory_agent = MemoryAgent(tools, approvals)
     agents.register(memory_agent)
     client = seerr_client or UnconfiguredSeerrClient()
@@ -242,16 +260,16 @@ def build_orchestrator(
     reminders = ReminderService(tools)
     reminders_agent = RemindersAgent(reminders)
     agents.register(reminders_agent)
-    status_agent = StatusAgent(
-        {
-            capability.name: capability.help_text or capability.description
-            for agent in (
-                *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-                google_agent, reminders_agent, usgs_agent,
-            )
-            for capability in agent.definition.capabilities
-        }
-    )
+    skill_help = {
+        capability.name: capability.help_text or capability.description
+        for agent in (
+            *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+            google_agent, reminders_agent, usgs_agent, browser_agent,
+        )
+        for capability in agent.definition.capabilities
+    }
+    skill_help[SUBSTACK_CAPABILITY] = SUBSTACK_SKILL["help"]
+    status_agent = StatusAgent(skill_help)
     agents.register(status_agent)
     conversation_agent = ConversationAgent(antigravity_queue, agents, approvals)
     conversation_agent.learned_queries = curiosity_tool.learned_queries
@@ -332,10 +350,14 @@ def configured_karakeep_settings() -> KarakeepSettings | None:
 
 def create_app() -> FastAPI:
     orchestrator = build_orchestrator(configured_seerr_client(), configured_karakeep_client())
+    workshop = LiteraryWorkshop()
+    for save in (False, True):
+        orchestrator.tools.register(LiteraryTool(workshop, save=save))  # type: ignore[attr-defined]
     google_agent = orchestrator.registry.get("google")  # type: ignore[attr-defined]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(ActionPolicy(MemoryManager()).initialize)
         seerr_store: PostgresSeerrConfigurationStore | None = None
         karakeep_store: PostgresKarakeepConfigurationStore | None = None
         usenet_store: PostgresUsenetConfigurationStore | None = None
@@ -393,6 +415,7 @@ def create_app() -> FastAPI:
         curiosity_store = PostgresExplorationStore(database_url) if database_url else None
         if curiosity_store:
             await curiosity_store.start()
+            await workshop.start(curiosity_store.pool)
         orchestrator.curiosity_tool.store = curiosity_store  # type: ignore[attr-defined]
         app.state.curiosity = curiosity_store
         if database_url:
@@ -427,6 +450,10 @@ def create_app() -> FastAPI:
         if images:
             await images.start()
 
+        editorial_capabilities: dict[
+            str, Callable[[str, UUID], Awaitable[list[str]]]
+        ] = {}
+
         def channel_factory(
             provider: Provider, connection: ChannelConnection,
         ) -> WhatsAppAgentRuntime:
@@ -441,6 +468,12 @@ def create_app() -> FastAPI:
                     raise RuntimeError("El directorio de agentes no está disponible.")
                 return directory.key(await directory.resolve(provider, connection.agent_name))
 
+            async def editorial(conversation_id: UUID) -> list[str]:
+                resolve = editorial_capabilities.get("resolve")
+                if provider != "whatsapp" or resolve is None:
+                    return []
+                return await resolve(connection.agent_name, conversation_id)
+
             return WhatsAppAgentRuntime(
                 settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
                 orchestrator.handle,
@@ -450,6 +483,7 @@ def create_app() -> FastAPI:
                     if provider == "telegram" else None
                 ),
                 profile_key=profile_key if directory else None,
+                editorial_capabilities=editorial,
             )
 
         async def validate_telegram(connection: ChannelConnection) -> None:
@@ -505,6 +539,28 @@ def create_app() -> FastAPI:
             orchestrator.approvals,  # type: ignore[attr-defined]
             runtime_for=agent_channels.runtime,
         )
+        async def editorial_recipient(channel: str, bot: str, conversation: UUID) -> bool:
+            primary = runtime.runtime
+            if channel != "whatsapp" or primary is None or primary.status().agent_name != bot:
+                return False
+            preferred = notifications.settings.recipient_id
+            expected = await primary.notification_recipient(preferred)
+            return bool(expected and await primary.recipient_for_conversation(conversation)
+                        == expected)
+
+        substack_chat = SubstackChat(workshop, editorial_recipient)
+
+        async def resolve_editorial(bot: str, conversation: UUID) -> list[str]:
+            if await substack_chat.available("whatsapp", bot, conversation):
+                return [SUBSTACK_CAPABILITY]
+            return []
+
+        editorial_capabilities["resolve"] = resolve_editorial
+        conversation_worker.substack_chat = substack_chat
+        conversation_adapter = orchestrator.registry.get("conversation")  # type: ignore[attr-defined]
+        if isinstance(conversation_adapter, ConversationAgent):
+            conversation_adapter.substack_chat = substack_chat
+
         bridge_url = os.getenv("ARTEMIS_BRIDGE_URL", "").strip().rstrip("/")
         allowed_bridge_urls = tuple(dict.fromkeys(
             url.strip().rstrip("/") for url in
@@ -529,6 +585,7 @@ def create_app() -> FastAPI:
                 runtime_for=agent_channels.runtime,
             )
             conversation_agent.bridge_enabled = bridge.enabled
+            bridge.substack_chat = substack_chat
             bridge.execute_prepared = orchestrator.execute_prepared
             orchestrator.defer_skill = bridge_store.enqueue_skill
             if orchestrator.skill_sessions:
@@ -661,16 +718,28 @@ def create_app() -> FastAPI:
     install_operator_auth(app)
     install_olympus(app)
     app.include_router(curiosity_router)
+    app.include_router(literary_router)
+    app.state.literary_workshop = workshop
+    app.include_router(speech_router)
     app.include_router(conversation_bridge_router)
     app.include_router(context_builder_router)
     app.state.orchestrator = orchestrator
     native = NativeTools(
         orchestrator.tools, orchestrator.approvals,  # type: ignore[attr-defined]
-        lambda capability, context: capability in context.capabilities,
+        lambda capability, context: capability in context.capabilities
+        and (
+            capability not in {LITERARY_CAPABILITY, SUBSTACK_DISCUSSION}
+            or workshop.pool is not None
+        ),
     )
     register_memory_contracts(native)
+    native.register("literary.query", LITERARY_CAPABILITY, ProjectQuery)
+    native.register("literary.save", LITERARY_CAPABILITY, SaveManuscript)
     native.register("terraquake.query", TERRAQUAKE_CAPABILITY, TerraQuakeQuery)
     native.register("usgs.query", USGS_CAPABILITY, UsgsQuery)
+    for name, description, model in SUBSTACK_OPERATIONS:
+        native.tools.register(DiscussionTool(workshop, name, description, model))
+        native.register(name, SUBSTACK_DISCUSSION, model)
     app.state.native_tools = native
     minions = MinionDispatcher({"local": LocalExecutor(native)})
     app.state.minions = minions
@@ -717,7 +786,11 @@ def create_app() -> FastAPI:
                     identity = await session_identity(request, store) if store else None
                 except HTTPException as exc:
                     return JSONResponse({"detail": exc.detail}, exc.status_code, headers=headers)
-                if identity is None or identity["role"] != "admin":
+                web_conversation = (
+                    (path == "/api/v1/speech/turns" and request.method == "POST")
+                    or bool(re.fullmatch(r"/api/v1/speech/turns/[0-9a-f-]{36}(?:/audio)?", path))
+                )
+                if identity is None or (identity["role"] != "admin" and not web_conversation):
                     return JSONResponse(
                         status_code=401 if identity is None else 403,
                         content={
@@ -857,6 +930,7 @@ def create_app() -> FastAPI:
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,
             USGS_CAPABILITY: True,
+            BROWSER_CAPABILITY: BrowserAgent().available,
             MEMORY_CAPABILITY: True,
             "github.repositories": bool(service_secret("GITHUB_TOKEN")),
             "seerr.media": app.state.seerr_configured,
@@ -1010,12 +1084,22 @@ def create_app() -> FastAPI:
             last_test="Conexión verificada",
         )
 
+    def editorial_skill_enabled() -> bool:
+        return bool(
+            protected_service_secret(BUFFER_API_KEY) or protected_service_secret(SESSION_KEY)
+        )
+
+    def with_editorial(capabilities: list[str]) -> list[str]:
+        if not editorial_skill_enabled() or SUBSTACK_CAPABILITY in capabilities:
+            return capabilities
+        return [*capabilities, SUBSTACK_CAPABILITY]
+
     @app.get("/api/v1/agents/whatsapp/{agent_name}/skills", response_model=WhatsAppSkillBinding)
     async def whatsapp_skills(agent_name: str) -> WhatsAppSkillBinding:
         runtime = configured_whatsapp_runtime_for(agent_name)
         return WhatsAppSkillBinding(
             agent_name=agent_name,
-            capabilities=await runtime.capabilities(),
+            capabilities=with_editorial(await runtime.capabilities()),
             available_capabilities=whatsapp_assignable_capabilities(),
         )
 
@@ -1025,9 +1109,11 @@ def create_app() -> FastAPI:
     ) -> WhatsAppSkillBinding:
         runtime = configured_whatsapp_runtime_for(agent_name)
         available = whatsapp_assignable_capabilities()
-        # The status capability is mandatory and returned by GET. Accept it on
-        # round trips from clients, but persist only optional skill selections.
-        optional_capabilities = set(payload.capabilities) - {"assistant.status"}
+        # Status and the editorial skill are fixed. Accept them on round trips,
+        # but persist only optional skill selections.
+        optional_capabilities = set(payload.capabilities) - {
+            "assistant.status", SUBSTACK_CAPABILITY,
+        }
         unknown = sorted(optional_capabilities - set(available))
         if unknown:
             raise HTTPException(
@@ -1036,7 +1122,7 @@ def create_app() -> FastAPI:
         await runtime.set_capabilities(sorted(optional_capabilities))
         return WhatsAppSkillBinding(
             agent_name=agent_name,
-            capabilities=await runtime.capabilities(),
+            capabilities=with_editorial(await runtime.capabilities()),
             available_capabilities=available,
         )
 

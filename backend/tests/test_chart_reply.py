@@ -66,7 +66,8 @@ async def test_generated_chart_uploads_bytes_directly_to_whatsapp():
 
 
 @pytest.mark.asyncio
-async def test_skill_results_feed_chart_in_the_same_whatsapp_turn():
+@pytest.mark.parametrize("reply", [CHART_CAPABILITY, ""])
+async def test_skill_results_feed_chart_in_the_same_whatsapp_turn(reply):
     chart = ChartReply(kind="line", **SPEC)
     observation = "• M 3 · Lunes\n• M 5 · Martes\n• M 2 · Miércoles"
     runtime = SimpleNamespace(
@@ -77,6 +78,7 @@ async def test_skill_results_feed_chart_in_the_same_whatsapp_turn():
     store = SimpleNamespace(
         finish=AsyncMock(),
         checkpoint=AsyncMock(return_value=True),
+        history=AsyncMock(return_value=[{"message": "Haz un gráfico dual de sismos"}]),
         claim_delivery=AsyncMock(),
         delivery_progress=AsyncMock(),
     )
@@ -91,10 +93,13 @@ async def test_skill_results_feed_chart_in_the_same_whatsapp_turn():
         "id": uuid4(), "channel": "whatsapp", "bot": "artemis", "conversation": uuid4(),
         "provider": "codex",
         "decision": json.dumps({
-            "capability": USGS_CAPABILITY, "command": "sismos", "reply": CHART_CAPABILITY,
+            "capability": USGS_CAPABILITY, "command": "sismos", "reply": reply,
         }),
     }
-    payload = {"skills": [{"capability": USGS_CAPABILITY}], "image_context": ""}
+    payload = {
+        "skills": [{"capability": USGS_CAPABILITY}], "image_context": "",
+        "text": "dame solo el de la magnitud entonces",
+    }
     observations = []
     try:
         await bridge._skill(row, payload, observations)

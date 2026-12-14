@@ -112,3 +112,54 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     assert defaults.full_catalog_fallback is False
     assert merge_settings({"enabled": True}).runtime()["dynamic_tools"] is True
     assert merge_settings({"mode": "conservador"}).runtime()["dynamic_tools"] is False
+
+
+@pytest.mark.asyncio
+async def test_chart_followup_keeps_the_chart_contract(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL
+
+    store = AsyncMock()
+    store.history.return_value = (
+        [{"message": "Quiero un gráfico dual de diez sismos"}], None, False,
+    )
+    source = ContextSource(store, None)
+    monkeypatch.setattr(source, "memories", AsyncMock(return_value=[]))
+    context = {
+        "persona": "Soy Artemis.", "greeting": "",
+        "message": "dame solo el de la magnitud entonces",
+        "image_context": "", "skills": [CHART_SKILL], "observations": [], "actions_remaining": 3,
+    }
+    providers = {"agy": merge_settings({"dynamic_tools": True, "adaptive_calibration": False})}
+    scope = {"bot": "primary", "channel": "whatsapp"}
+    payload, _, _ = await source.prepare(scope, context, "Reglas", providers, persist=False)
+    assert payload["required_tools"] == [CHART_CAPABILITY]
+    context["message"] = "Busca Matrix"
+    payload, _, _ = await source.prepare(scope, context, "Reglas", providers, persist=False)
+    assert payload["required_tools"] == []
+
+
+@pytest.mark.asyncio
+async def test_editorial_notice_names_comments_and_replies(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.application.substack_chat import SKILL, SUBSTACK_CAPABILITY
+
+    store = AsyncMock()
+    store.history.return_value = ([], None, False)
+    source = ContextSource(store, None)
+    monkeypatch.setattr(source, "memories", AsyncMock(return_value=[]))
+    context = {
+        "persona": "Soy Artemis.", "greeting": "", "message": "qué puedes hacer",
+        "image_context": "", "skills": [SKILL], "observations": [], "actions_remaining": 4,
+        "assigned_skills": [SUBSTACK_CAPABILITY],
+    }
+    payload, _, _ = await source.prepare(
+        {"bot": "primary", "channel": "whatsapp"}, context, "Reglas",
+        {"codex": merge_settings({"adaptive_calibration": False})}, persist=False,
+    )
+    assert "comentar la Note de otra cuenta" in payload["instructions"]
+    assert "responder un comentario" in payload["instructions"]
+    assert SUBSTACK_CAPABILITY in payload["required_tools"]
+    assert SUBSTACK_CAPABILITY in payload["instructions"]

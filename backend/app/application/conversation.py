@@ -10,9 +10,17 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from app.agents.browser import browser_result_observed
 from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
 from app.application.registry import AgentRegistry
+from app.application.substack_chat import (
+    BROWSER_HELP,
+    SUBSTACK_CAPABILITY,
+    SubstackChat,
+    read_observed,
+)
+from app.application.substack_chat import SKILL as SUBSTACK_SKILL
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
@@ -26,9 +34,15 @@ from app.domain.models import (
     ChatResponse,
     IncomingMessage,
 )
-from app.domain.skills import MEMORY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY
+from app.domain.skills import (
+    BROWSER_CAPABILITY,
+    MEMORY_CAPABILITY,
+    REMINDERS_CAPABILITY,
+    USGS_CAPABILITY,
+)
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.conversation_bridge import BridgeStore
+from app.infrastructure.piper_tts import VOICE_INSTRUCTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +56,11 @@ class ConversationAgent:
             AgentCapability(
                 name="assistant.conversation",
                 description="Conversa y utiliza las habilidades asignadas",
-            )
+            ),
+            AgentCapability(
+                name="assistant.voice",
+                description="Responde con la voz local de Artemis cuando el usuario lo solicita",
+            ),
         ],
     )
 
@@ -55,6 +73,7 @@ class ConversationAgent:
         self.queue, self.registry, self.approvals = queue, registry, approvals
         self.learned_queries: Callable[[str, UUID], Awaitable[list[str]]] | None = None
         self.bridge_store: BridgeStore | None = None
+        self.substack_chat: SubstackChat | None = None
         self.bridge_enabled: Callable[[], Awaitable[bool]] | None = None
 
     def catalog(self, allowed: list[str]) -> list[dict[str, str]]:
@@ -93,6 +112,13 @@ class ConversationAgent:
                     "Esos cambios requieren un comando directo del usuario.",
                 ]),
             })
+        if self.substack_chat and await self.substack_chat.available(
+            message.channel.name, message.channel.agent_name or "", message.conversation_id,
+        ):
+            substack = SUBSTACK_SKILL.copy()
+            if any(skill["capability"] == BROWSER_CAPABILITY for skill in skills):
+                substack["help"] += " " + BROWSER_HELP
+            skills.append(substack)
         return skills
 
     async def run(self, request: AgentRequest) -> AgentResponse:
@@ -106,6 +132,7 @@ class ConversationAgent:
                     message.conversation_id, {
                         "text": message.content,
                         "received_at": message.received_at.isoformat(),
+                        "audio_input": message.audio_input,
                         "image_context": message.image_context,
                         "persona_core": message.channel.assistant_persona_core,
                         "persona": message.channel.assistant_persona or DEFAULT_PERSONA,
@@ -121,6 +148,9 @@ class ConversationAgent:
                     agent_name="conversation", content="",
                     metadata={"execution_id": str(request.execution_id), "deferred": "true"},
                 ))
+            persona = message.channel.assistant_persona or DEFAULT_PERSONA
+            if message.channel.name == "whatsapp":
+                persona += "\n\n" + VOICE_INSTRUCTIONS
             self.queue.submit(
                 message.id,
                 message.conversation_id,
@@ -128,10 +158,11 @@ class ConversationAgent:
                 (message.content + "\n\n" + message.image_context)
                 if message.image_context else message.content,
                 "assistant",
-                persona=message.channel.assistant_persona or DEFAULT_PERSONA,
+                persona=persona,
                 agent_name=message.channel.agent_name,
                 skills=await self.catalog_for(message, message.channel.allowed_capabilities),
                 greeting=message.channel.assistant_greeting or "",
+                audio_input=message.audio_input,
                 approval_ids=[
                     str(approval.id)
                     for approval in self.approvals.pending_for_conversation(message.conversation_id)
@@ -172,6 +203,7 @@ class ConversationSkillWorker:
         self.queue, self.channel_for, self.handle = queue, channel_for, handle
         self.approvals = approvals
         self.runtime_for = runtime_for
+        self.substack_chat: SubstackChat | None = None
         self.task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -216,7 +248,25 @@ class ConversationSkillWorker:
         allowed = await runtime.capabilities()
         capability = job.decision.get("capability", "")
         command = job.decision.get("command", "").strip()
-        if capability not in allowed or capability not in {
+        if browser_result_observed(job.observations):
+            result = "La lectura de Playwright permite responder al usuario."
+        elif capability == SUBSTACK_CAPABILITY:
+            if self.substack_chat and len(job.observations) < 4 and any(
+                skill["capability"] == capability for skill in job.skills
+            ) and await self.substack_chat.available(
+                job.channel, job.agent_name or "", job.conversation_id,
+            ):
+                result = await self.substack_chat.execute(
+                    command, job.prompt, job.id, job.observations,
+                )
+            else:
+                result = "Substack no está disponible para este turno."
+        elif read_observed(job.observations):
+            result = (
+                "La lectura externa solo permite decidir el Me gusta "
+                "o un comentario pedido sobre este enlace."
+            )
+        elif capability not in allowed or capability not in {
             skill["capability"] for skill in job.skills
         }:
             result = "Esa habilidad ya no está asignada al bot. No se ejecutó ninguna acción."

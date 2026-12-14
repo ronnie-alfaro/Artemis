@@ -30,7 +30,7 @@ class MemoryManager:
         self._lock = RLock()
 
     def _collection(self, name: str) -> Any:
-        if name not in (*COLLECTIONS, _IMAGE_COLLECTION):
+        if name not in (*COLLECTIONS, "mystic", "flow", _IMAGE_COLLECTION):
             raise ValueError("Colección de memoria no válida.")
         if self._client is None:
             import chromadb
@@ -39,7 +39,7 @@ class MemoryManager:
             self._client = chromadb.PersistentClient(
                 path=self.path, settings=Settings(anonymized_telemetry=False),
             )
-            for collection in (*COLLECTIONS, _IMAGE_COLLECTION):
+            for collection in (*COLLECTIONS, "mystic", "flow", _IMAGE_COLLECTION):
                 self._collections[collection] = self._client.get_or_create_collection(
                     _STORAGE_NAMES.get(collection, collection),
                     embedding_function=None, metadata={"hnsw:space": "cosine"},
@@ -83,6 +83,10 @@ class MemoryManager:
     def remember(self, collection: str, agent: str, text: str, *,
                  scope: tuple[str, str] | None = None) -> str:
         self._validate(agent, text)
+        if collection not in (*COLLECTIONS, "mystic", "flow"):
+            raise ValueError("Colección de memoria no válida.")
+        if collection not in COLLECTIONS:
+            raise PermissionError("Las políticas no se modifican mediante recuerdos.")
         with self._lock:
             target = self._collection(collection)
             embedding = self._embed(text)
@@ -271,6 +275,10 @@ class MemoryManager:
 
     def forget(self, collection: str, agent: str, memory_id: str) -> bool:
         self._validate(agent, memory_id)
+        if collection not in (*COLLECTIONS, "mystic", "flow"):
+            raise ValueError("Colección de memoria no válida.")
+        if collection not in COLLECTIONS:
+            raise PermissionError("Las políticas no se borran mediante recuerdos.")
         with self._lock:
             target = self._collection(collection)
             found = target.get(ids=[memory_id], where={"agent": agent})["ids"]

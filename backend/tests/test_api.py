@@ -85,6 +85,54 @@ def test_whatsapp_skill_save_accepts_mandatory_status_on_round_trip() -> None:
     assert loaded.json()["capabilities"] == ["assistant.status", "karakeep.bookmarks"]
 
 
+def test_whatsapp_editorial_skill_is_visible_and_not_saved(monkeypatch) -> None:
+    from app.infrastructure.buffer_http import BUFFER_API_KEY
+
+    monkeypatch.setattr(
+        "app.api.main.protected_service_secret",
+        lambda name: "set" if name == BUFFER_API_KEY else "",
+    )
+
+    class Runtime:
+        def __init__(self) -> None:
+            self.saved: list[str] = []
+
+        def status(self) -> WhatsAppChannelStatus:
+            return WhatsAppChannelStatus(configured=True, agent_name="primary", running=True)
+
+        async def capabilities(self) -> list[str]:
+            return ["assistant.status", *self.saved]
+
+        async def set_capabilities(self, capabilities: list[str]) -> None:
+            self.saved = capabilities
+
+    runtime = Runtime()
+    app = create_app()
+    with TestClient(app) as client:
+        app.state.whatsapp = runtime
+        app.state.telegram = runtime
+        app.state.karakeep_configured = True
+        response = client.put(
+            "/api/v1/agents/whatsapp/primary/skills",
+            json={"capabilities": [
+                "assistant.status", "substack.editorial", "karakeep.bookmarks",
+            ]},
+        )
+        loaded = client.get("/api/v1/agents/whatsapp/primary/skills")
+        telegram = client.get("/api/v1/agents/telegram/primary/skills")
+        rejected = client.put(
+            "/api/v1/agents/telegram/primary/skills",
+            json={"capabilities": ["substack.editorial"]},
+        )
+    assert response.status_code == 200
+    assert runtime.saved == ["karakeep.bookmarks"]
+    assert loaded.json()["capabilities"] == [
+        "assistant.status", "karakeep.bookmarks", "substack.editorial",
+    ]
+    assert "substack.editorial" not in telegram.json()["capabilities"]
+    assert rejected.status_code == 422
+
+
 def test_each_bot_has_a_persona_and_old_profile_updates_preserve_it():
     class Runtime:
         def __init__(self):

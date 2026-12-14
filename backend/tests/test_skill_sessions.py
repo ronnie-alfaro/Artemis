@@ -50,6 +50,23 @@ def test_switching_routes_plain_search_and_help_to_active_skill() -> None:
     asyncio.run(scenario())
 
 
+def test_substack_stays_in_the_conversation_without_a_session() -> None:
+    async def scenario():
+        runtime = build_orchestrator()
+        result = await runtime.handle(IncomingMessage(
+            conversation_id=uuid4(),
+            channel=Channel(
+                name="whatsapp",
+                allowed_capabilities=["assistant.status", "substack.editorial"],
+            ),
+            content="utiliza substack",
+        ))
+        assert "ya está disponible" in result.message.content
+        assert result.plan.nodes[0].agent_name == "status"
+
+    asyncio.run(scenario())
+
+
 def test_custom_name_unknown_skill_and_channel_isolation() -> None:
     async def scenario():
         fake = FakeKarakeep()
@@ -232,9 +249,8 @@ def test_reaction_choices_follow_skill_routing_and_preserve_write_confirmation()
             ))
 
         menu = await send("ayuda")
-        choices = {option.command: option for option in menu.message.reaction_options}
-        assert "utiliza seerr" in choices and "utiliza usenet" in choices
-        await send(choices["utiliza seerr"].command)
+        assert len(menu.message.reaction_options) <= 10
+        await send("utiliza seerr")
         search = await send("busca Dune")
         assert search.message.reaction_options[0].command == "1"
         proposal = await send(search.message.reaction_options[0].command)
@@ -243,11 +259,8 @@ def test_reaction_choices_follow_skill_routing_and_preserve_write_confirmation()
         # Choosing a result prepares the operation; it does not approve it.
         assert not proposal.message.reaction_options
         await send("salir")
-        ambiguous = await send("busca Rocky")
-        option = next(
-            o for o in ambiguous.message.reaction_options if o.command == "utiliza usenet"
-        )
-        await send(option.command)
+        await send("busca Rocky")
+        await send("utiliza usenet")
         results = await send("busca Rocky")
         assert results.message.reaction_options[0].command == "baja el 1"
         assert seerr.created == 0

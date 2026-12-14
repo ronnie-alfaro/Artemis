@@ -47,6 +47,28 @@ def test_status_agent_does_not_advertise_unbound_skills() -> None:
     assert "películas o series" not in response.result.content
 
 
+def test_status_lists_substack_without_switching_into_it() -> None:
+    message = IncomingMessage(
+        conversation_id=uuid4(),
+        channel=Channel(
+            name="whatsapp",
+            allowed_capabilities=["assistant.status", "substack.editorial"],
+            assistant_greeting="Hola.",
+        ),
+        content="ayuda",
+    )
+    response = asyncio.run(
+        StatusAgent({"substack.editorial": "Comenta y responde."}).run(
+            AgentRequest(execution_id=uuid4(), node_id="status", message=message)
+        )
+    )
+    assert "puedes comentar una Note" in response.result.content
+    assert "responder un comentario" in response.result.content
+    assert all(
+        option.command != "utiliza substack" for option in response.result.reaction_options
+    )
+
+
 def test_status_agent_advertises_assigned_karakeep_skill() -> None:
     message = IncomingMessage(
         conversation_id=uuid4(),

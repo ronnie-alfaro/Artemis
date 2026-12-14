@@ -23,7 +23,8 @@ HELP = (
     "USGS · Ejemplos: «Últimos 5 temblores», «Sismos en Costa Rica ayer», "
     "«Temblores en San José, Costa Rica, entre 2026-11-01 y 2026-11-15» o «Evento us7000abcd». "
     "Combina lugar, fechas y magnitud mínima. Los días se consultan en UTC; "
-    "por país se muestran epicentros en tierra y por ciudad se incluye un radio."
+    "Costa Rica incluye alrededores y costa. Para limitar a tierra, pide «solo en tierra». "
+    "Por ciudad se incluye un radio."
 )
 _CATALOG_HELP = (
     HELP + " Al llamar la habilidad, envía como comando un objeto JSON con los campos que "
@@ -31,13 +32,16 @@ _CATALOG_HELP = (
     '"min_magnitude":4,"limit":5}. Usa place para ciudad o país y country para '
     "desambiguar una ciudad; alternativamente latitude, longitude y radius_km. Usa past_hours "
     "para un periodo relativo o event_id para un evento específico. Para un día, usa la misma "
-    "fecha en start y end. Sin fechas consulta la última semana."
+    "fecha en start y end. Solo envía fechas o past_hours si se pide un periodo. "
+    "«Últimos 5» indica cantidad. En Costa Rica, sin periodo, devuelve los eventos más "
+    "recientes del catálogo regional desde 2000. Envía land_only=true solo si el usuario "
+    "pide limitar la búsqueda a tierra. Para otros lugares, sin fechas consulta la última semana."
 )
 _SEISMIC = re.compile(r"\b(?:sismos?|terremotos?|temblores?|seismos?|actividad sismica)\b")
 _EVENT = re.compile(r"\b(?:evento|id)\s+([a-z][a-z0-9_-]*\d[a-z0-9_-]*)\b")
 _PLACE = re.compile(
     r"\b(?:en|cerca de)\s+(?!los\b|las\b)(.+?)(?=\s+"
-    r"(?:hoy\b|ayer\b|entre\b|desde\b|hasta\b|este\s+mes\b|del\s+\d|"
+    r"(?:hoy\b|ayer\b|entre\b|desde\b|hasta\b|este\s+mes\b|del\s+\d|solo\s+en\s+tierra|"
     r"el\s+\d|ultim[oa]s?\b|de\s+magnitud\b|"
     r"con\s+(?:magnitud|radio)\b|a\s+\d+\s*km\b)|[?!.;]|$)"
 )
@@ -67,6 +71,8 @@ def query_from_text(text: str, now: datetime) -> Query:
         params["latitude"], params["longitude"] = map(float, coordinates.groups())
     elif place := _PLACE.search(text):
         params["place"] = place[1].strip(" ,")
+    if re.search(r"\bsolo en tierra\b", text):
+        params["land_only"] = True
     _parse_dates(text, params, now)
     return Query.model_validate(params)
 

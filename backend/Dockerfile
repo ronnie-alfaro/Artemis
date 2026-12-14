@@ -12,10 +12,13 @@ ENV ARTEMIS_EMBEDDING_MODEL_PATH=/opt/models/all-MiniLM-L6-v2
 ENV ARTEMIS_EMBEDDINGS_OFFLINE=true
 ENV HF_HUB_OFFLINE=1
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 artemis
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 RUN HF_HUB_OFFLINE=0 python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', device='cpu', revision='1110a243fdf4706b3f48f1d95db1a4f5529b4d41').save('/opt/models/all-MiniLM-L6-v2')"
+COPY install_daniela.py /tmp/install_daniela.py
+RUN python /tmp/install_daniela.py /opt/models/piper && rm /tmp/install_daniela.py
 RUN mkdir -p /data/memory && chown artemis /data/memory
 COPY app ./app
 RUN chmod -R a+rX /app/app /opt/models

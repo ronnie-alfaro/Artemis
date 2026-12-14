@@ -33,3 +33,11 @@ MCP client boundary, eval datasets and CI reports, authentication, retention, ba
 ## M11 — WhatsApp (initial adapter implemented)
 
 The documented Agent API supports secret-backed authentication, a durable single-poller receive loop, text replies, read/typing status, opaque participant mapping, and deduplication. Next work: media transfer/verification, multi-agent configuration, migrations, rate-limit metrics, and a safely configured live smoke test.
+
+## Pending — per-user Codex and Antigravity sign-in
+
+Start with a private Codex pilot. Add a **Connect Codex** action under user settings that starts device-code sign-in in an isolated runtime. Each user connects their own ChatGPT account without entering an API key. Route each job to its owner's runtime and keep credentials, queue, files, and history isolated. Limit repository access to that user's authorized projects and offer reconnection when the session expires or is revoked.
+
+Evaluate Antigravity separately as a development tool with each user's own Google sign-in. Verify the provider's terms before selecting the integration model, especially for conversational routing and shared deployments.
+
+Before offering the feature as a hosted SaaS, confirm eligibility for the official Sign in with ChatGPT plan-usage integration.

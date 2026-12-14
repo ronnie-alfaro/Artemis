@@ -1,0 +1,21 @@
+.voice-panel { padding: 1.5rem; max-width: 56rem; }
+.voice-panel form, .voice-fields, .voice-player { display: grid; gap: .8rem; }
+.voice-fields { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.voice-panel label { display: grid; gap: .35rem; }
+.voice-panel :is(input:not([type=checkbox]), textarea, select) {
+  min-width: 0; padding: .55rem; background: var(--surface); color: inherit;
+  border: 1px solid var(--line); border-radius: .35rem;
+}
+.voice-panel textarea { width: 100%; min-height: 5rem; }
+.voice-panel .voice-toggle, .voice-player-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .65rem;
+}
+.voice-player-actions label { display: flex; align-items: center; }
+.voice-player audio { width: min(100%, 28rem); }
+.voice-conversation article { padding: .6rem 0 1rem; border-bottom: 1px solid var(--line); }
+.voice-conversation p { white-space: pre-wrap; }
+.artemis-mascot[data-speaking=true] canvas:last-child { animation: artemis-speech .32s steps(2, jump-none) infinite; }
+@keyframes artemis-speech { to { translate: 0 -3px; scale: 1 .95; } }
+@media (prefers-reduced-motion: reduce) {
+  .artemis-mascot[data-speaking=true] canvas:last-child { animation: none; }
+}

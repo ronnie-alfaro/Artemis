@@ -15,12 +15,13 @@
   --muted: #60536c;
   --text: #30263e;
   --blue: #56468d;
-  --accent: #18675e;
+  --accent: #56468d;
   --accent-ink: #fff8ee;
+  --success: #18675e;
   --soft: #ede1e8;
   --warn: #804e24;
   --violet: #67437c;
-  --shadow: 3px 3px 0 #c7b3bf;
+  --shadow: 0 1px 2px #2118310a, 0 5px 16px #21183108;
   --pixel-title: "Pixelify Sans", ui-monospace, monospace;
   --pixel-label: ui-monospace, Consolas, monospace;
   color: var(--text);
@@ -36,12 +37,13 @@
   --muted: #b9afcd;
   --text: #f4edf4;
   --blue: #c9b7f8;
-  --accent: #83ddca;
-  --accent-ink: #183138;
+  --accent: #c9b7f8;
+  --accent-ink: #241c38;
+  --success: #83ddca;
   --soft: #2b2a46;
   --warn: #f3c48f;
   --violet: #d3a6de;
-  --shadow: 3px 3px 0 #121220;
+  --shadow: 0 1px 2px #0003, 0 5px 16px #0002;
   color: var(--text);
   background: var(--bg);
 }
@@ -59,34 +61,16 @@
   backdrop-filter: none;
 }
 
-.app-shell :is(.panel, .metric-card, .command-hero, .list article, .connections-strip) {
-  border-radius: 2px;
-  box-shadow: var(--shadow);
-}
-
-.app-shell :is(.primary, .secondary, .icon-button, .sidebar nav button, .status-tag),
-.app-shell :is(input:not([type=checkbox], [type=radio]), textarea, select) {
-  border-radius: 2px;
-}
-
 .app-shell .sidebar nav button.active {
-  background: var(--soft);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
   box-shadow: inset 3px 0 var(--accent);
 }
 
-.app-shell .nav-beam {
-  display: none;
-}
+.app-shell .nav-beam { display: none; }
 
-.app-shell :is(.brand > span:first-of-type, .page-header h1, .overview-intro h1, .metric-card > strong) {
-  font-family: var(--pixel-title);
-  letter-spacing: -.015em;
-}
-
-.app-shell :is(.eyebrow, .nav-caption, .workspace-footer > span, kbd) {
-  font-family: var(--pixel-label);
-}
+.app-shell .sidebar-footer > .artemis-mascot { display: block; }
 
 .app-shell .command-hero {
   background: var(--surface);
@@ -159,10 +143,10 @@
 }
 
 .artemis-mascot {
-  position: fixed;
-  z-index: 12;
-  inset: auto 8px env(safe-area-inset-bottom, 0px);
-  height: 105px;
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 72px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -189,6 +173,14 @@
 }
 
 @media (max-width: 680px) {
+  .app-shell .sidebar-footer {
+    display: flex;
+    justify-content: flex-end;
+    border-top: 0;
+    padding: 4px 8px 0;
+  }
+  .sidebar-footer > :not(.artemis-mascot) { display: none; }
+  .artemis-mascot,
   .artemis-mascot canvas {
     width: 48px;
     height: 48px;

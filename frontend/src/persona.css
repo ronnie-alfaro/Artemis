@@ -1,11 +1,12 @@
 .persona-sheet {
   --sheet-edge: #9d7152;
-  --sheet-accent: #4f3880;
+  --sheet-accent: var(--accent);
   max-width: 1040px;
-  border: 2px solid var(--sheet-edge);
+  border: 1px solid var(--line);
+  border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 4px 4px 0 color-mix(in srgb, var(--sheet-edge) 35%, transparent);
+  box-shadow: var(--shadow);
 }
 
 :root[data-theme=dark] .persona-sheet {
@@ -30,14 +31,14 @@
 .persona-details h2 {
   margin: 0;
   color: var(--sheet-accent);
-  font: 1.35rem/1.1 var(--pixel-title);
+  font: 600 1.2rem/1.25 inherit;
 }
 
 .persona-sheet .persona-name input {
   width: 100%;
   min-width: 0;
   padding: 7px 10px;
-  font: 1.45rem/1.15 var(--pixel-title);
+  font: 600 1.35rem/1.25 inherit;
 }
 
 .persona-layout {

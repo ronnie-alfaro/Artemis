@@ -11,6 +11,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from pydantic import BaseModel, Field
 
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.infrastructure.piper_tts import VOICE_FAILURE, engine, voice_reply
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ class AntigravityJob(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
     mode: Literal["chat", "tool", "assistant"] = "chat"
     status: Literal["queued", "running", "waiting_skill", "completed", "failed"] = "queued"
-    persona: str = Field(default="", max_length=8000)
+    persona: str = Field(default="", max_length=9000)
     greeting: str = Field(default="", max_length=1024)
     agent_name: str | None = None
     skills: list[dict[str, str]] = Field(default_factory=list)
@@ -33,6 +34,8 @@ class AntigravityJob(BaseModel):
     answer: str = ""
     has_patch: bool = False
     delivered: bool = False
+    audio_input: bool = False
+    voice_delivery: Literal["attempted", "sent"] | None = None
 
 
 class AntigravityQueue:
@@ -97,6 +100,7 @@ class AntigravityQueue:
         skills: list[dict[str, str]] | None = None,
         approval_ids: list[str] | None = None,
         greeting: str = "",
+        audio_input: bool = False,
     ) -> AntigravityJob:
         job_id = uuid5(
             NAMESPACE_URL, f"artemis-antigravity:{channel}:{conversation_id}:{message_id}"
@@ -124,6 +128,7 @@ class AntigravityQueue:
             skills=skills or [],
             approval_ids=approval_ids or [],
             greeting=greeting,
+            audio_input=audio_input,
             created_at=time.time(),
         )
         self.save(job)
@@ -133,6 +138,7 @@ class AntigravityQueue:
 class AntigravityChannel(Protocol):
     async def recipient_for_conversation(self, conversation_id: UUID) -> str | None: ...
     async def send_notification(self, recipient_id: str, content: str) -> None: ...
+    async def send_voice_reply(self, recipient_id: str, content: str) -> None: ...
 
 
 class AntigravityDeliveryWorker:
@@ -172,6 +178,31 @@ class AntigravityDeliveryWorker:
                 if job.mode == "assistant"
                 else f"*Antigravity* · `{str(job.id)[:8]}`\n\n{job.answer}"
             )
+            if job.mode == "assistant":
+                text, requested = voice_reply(text)
+                mode = engine.options.mode(
+                    job.channel,
+                    "text_only" if job.audio_input and requested == "text" else requested,
+                )
+                if job.channel == "whatsapp" and job.status == "completed" and text and not sent:
+                    if mode != "text" and job.voice_delivery is None:
+                        job.voice_delivery = "attempted"
+                        self.queue.save(job)
+                        try:
+                            await self.channel.send_voice_reply(recipient, text)
+                        except Exception:
+                            logger.warning("No se pudo verificar la voz de Antigravity")
+                        else:
+                            job.voice_delivery = "sent"
+                            self.queue.save(job)
+                    if job.voice_delivery == "sent" and mode == "voice":
+                        job.delivered = True
+                        job.answer = text
+                        self.queue.save(job)
+                        continue
+                    if job.voice_delivery == "attempted":
+                        text = VOICE_FAILURE + text
+                job.answer = voice_reply(job.answer)[0]
             if job.has_patch:
                 text += "\n\nParche disponible en Habilidades → Antigravity."
             chunks = whatsapp_chunks(text, 3400)

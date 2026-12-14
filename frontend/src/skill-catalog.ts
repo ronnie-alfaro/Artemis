@@ -26,7 +26,7 @@ export const skillCatalog: Skill[] = [
     ]},
     capabilities: [
       { title: "Combinar lugar y fecha", description: "Acota la búsqueda por magnitud y fechas en UTC.", icon: "clock" },
-      { title: "Explorar por zona", description: "Filtra epicentros dentro de un país o por radio desde una ciudad o coordenadas.", icon: "search" },
+      { title: "Explorar por zona", description: "Consulta Costa Rica y su costa, otros países o un radio desde una ciudad o coordenadas.", icon: "search" },
       { title: "Consultar un evento", description: "Revisa intensidad, profundidad, alertas y productos cuando USGS los publica.", icon: "skills" },
     ],
   },
@@ -189,6 +189,35 @@ export const skillCatalog: Skill[] = [
       { title: "Analizar el proyecto", description: "Busca archivos y revisa el contexto técnico de una tarea.", icon: "search" },
       { title: "Implementar cambios", description: "Edita archivos y ejecuta las comprobaciones del proyecto.", icon: "edit" },
       { title: "Revisar el resultado", description: "Consulta el progreso y los cambios de las tareas recientes.", icon: "clock" },
+    ],
+  },
+  {
+    id: "browser", name: "Playwright", category: "Navegación", icon: "search",
+    service: "Navegador de Artemis",
+    description: "Lee páginas públicas desde los canales de Artemis.",
+    workflow: { title: "Leer una página desde el chat", steps: [
+      { title: "Asigna Playwright", description: "Activa la habilidad en Agentes." },
+      { title: "Comparte un enlace", description: "Envía una URL pública HTTPS al chat." },
+      { title: "Pide lo que necesitas", description: "Artemis puede explicar el texto que encontró." },
+    ]},
+    capabilities: [
+      { title: "Leer una página", description: "Extrae el título y texto visible de la página.", icon: "search" },
+    ],
+  },
+  {
+    id: "substack", name: "Substack", category: "Escritura", icon: "edit",
+    service: "Notes de Substack",
+    description: "Lee Notes, da Me gusta, publica las suyas, comenta Notes de otras cuentas y responde comentarios.",
+    confirmation: "Comentar o responder publica con la cuenta de Artemis.",
+    workflow: { title: "Comentar una Note desde el chat", steps: [
+      { title: "Envías el enlace", description: "Pide un comentario o una respuesta y acompáñalo con la Note." },
+      { title: "Artemis lee el hilo", description: "Recupera el texto y los comentarios con su identificador." },
+      { title: "Publica tu pedido", description: "Comenta la Note de otra cuenta o responde un comentario del hilo. Si la API lo rechaza, lo intenta el navegador con la sesión iniciada." },
+    ]},
+    capabilities: [
+      { title: "Leer y reaccionar", description: "Lee la Note o el artículo y puede dar Me gusta si el mensaje lo autoriza.", icon: "search" },
+      { title: "Comentar una Note", description: "Publica un comentario en la Note de otra cuenta.", icon: "edit" },
+      { title: "Responder un comentario", description: "Contesta un comentario del hilo usando el identificador leído.", icon: "check" },
     ],
   },
 ];

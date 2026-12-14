@@ -42,7 +42,9 @@ class StatusAgent:
             request.message.channel.assistant_greeting or "Hola, soy tu asistente de WhatsApp."
         )
         capabilities = set(request.message.channel.allowed_capabilities) or (
-            set(self._skill_help) - {CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY}
+            set(self._skill_help) - {
+                CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY, "substack.editorial",
+            }
         )
         target = help_target(request.message.content)
         visible = [key for key in sorted(capabilities) if key in self._skill_help]
@@ -78,12 +80,15 @@ class StatusAgent:
                     if presentation
                     else self._skill_help[capability]
                 )
+            session_skills = [
+                key for key in visible
+                if key.split(".")[0] in self.presentations and key != "substack.editorial"
+            ]
             reaction_options = [
                 ReactionOption(emoji=f"{i}️⃣",
                                label=self.presentations[key.split(".")[0]].name,
                                command=f"utiliza {key.split('.')[0]}")
-                for i, key in enumerate(visible[:10], 1)
-                if key.split(".")[0] in self.presentations
+                for i, key in enumerate(session_skills[:10], 1)
             ]
             if options:
                 content = f"{greeting}\n\nPuedo ayudarte con:\n" + "\n".join(options)
@@ -93,6 +98,11 @@ class StatusAgent:
                 "\n\nEscribe ‘utiliza HABILIDAD’ para activarla "
                 "o ‘ayuda HABILIDAD’ para ver sus comandos."
             )
+            if "substack.editorial" in visible:
+                content += (
+                    " Substack ya está activo en este chat: puedes comentar una Note "
+                    "de otra cuenta o responder un comentario sin usar «utiliza»."
+                )
         content = request.context.get("status_message", content)
         if request.context.get("status_footer"):
             content += "\n\n" + request.context["status_footer"]

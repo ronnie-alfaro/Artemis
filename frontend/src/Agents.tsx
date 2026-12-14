@@ -56,11 +56,12 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     return () => controller.abort();
   }, [apiFetch, endpoint]);
   const catalog = available ?? availableSkills;
+  const locked = new Set(["assistant.status", "substack.editorial"]);
   const saveSkills = () => {
     if (!loaded) return;
     setSavingSkills(true); setSkillSaveStatus(null);
     void apiFetch(endpoint, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ capabilities: boundSkills.filter(skill => skill !== "assistant.status") }),
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ capabilities: boundSkills.filter(skill => !locked.has(skill)) }),
     }).then(async response => {
       if (!response.ok) { setSkillSaveStatus("No se pudieron guardar las habilidades. Inténtalo de nuevo."); return; }
       const body = await response.json() as { capabilities: string[] };
@@ -75,7 +76,7 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     event.preventDefault();
     if (!loaded || savingSkills) return;
     const capability = event.dataTransfer.getData("text/plain");
-    if (!catalog.includes(capability)) return;
+    if (!catalog.includes(capability) || locked.has(capability)) return;
     setBoundSkills(target === "bound" ? [...new Set([...boundSkills, capability])] : boundSkills.filter(item => item !== capability));
     setSkillSaveStatus("Hay cambios sin guardar.");
   };
@@ -91,6 +92,8 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     "usenet.downloads": "Buscar y gestionar descargas · Usenet",
     "antigravity.assistant": "Desarrollo y tareas del proyecto · AGY",
     "codex.assistant": "Asistencia y herramientas · Codex",
+    "browser.read": "Navegador · Playwright",
+    "substack.editorial": "Notes, comentarios y respuestas · Substack",
     "usgs.earthquakes": "Temblores y actividad sísmica · USGS",
   }[skill] ?? skill);
   const skillsChanged = boundSkills.length !== savedSkills.length || boundSkills.some(skill => !savedSkills.includes(skill));
@@ -107,7 +110,11 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
         <strong>Asignadas al agente</strong>
         <SkillNetwork agentName={agentName} nodes={[
           { id: "assistant.status", content: <button disabled>Conversación natural</button> },
-          ...boundSkills.filter(skill => skill !== "assistant.status").map(skill => ({
+          ...(boundSkills.includes("substack.editorial") ? [{
+            id: "substack.editorial",
+            content: <button disabled>{skillLabel("substack.editorial")}</button>,
+          }] : []),
+          ...boundSkills.filter(skill => !locked.has(skill)).map(skill => ({
             id: skill,
             content: <button disabled={savingSkills} draggable onClick={() => toggleSkill(skill)}
               onDragStart={event => event.dataTransfer.setData("text/plain", skill)}>{skillLabel(skill)}</button>,

@@ -34,7 +34,7 @@
 .context-token-track { grid-column: 1 / -1; height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
 .context-token-fill { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
 .context-token-fill.baseline { background: var(--muted); }
-.context-token-fill.saved { background: var(--accent); }
+.context-token-fill.saved { background: var(--success); }
 .context-token-fill.excess { background: var(--warn); }
 
 .context-navigation {

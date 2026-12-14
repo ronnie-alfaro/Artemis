@@ -42,7 +42,7 @@ export function AccountSignIn({ onAuthenticated }: {
   return (
     <main className="sign-in">
       <section className="panel">
-        <div className="login-brand"><img src="/images/arty_final.png" alt="" /><span>ARTEMIS</span></div>
+        <div className="login-brand"><img src="/images/arty_final.png" alt="" /><span>Artemis</span></div>
         <h1>Inicia sesión</h1>
         <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
           <label>Usuario

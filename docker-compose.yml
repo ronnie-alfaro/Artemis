@@ -4,6 +4,8 @@ services:
     group_add: ["10002"]
     volumes:
       - memory-data:/data/memory
+      - browser-socket:/run/artemis-browser:ro
+      - browser-act-socket:/run/artemis-browser-act:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/service-secrets:/run/artemis-service-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/bridge-secrets:/run/artemis-bridge-secrets:ro
       - ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client:/run/artemis-openbao:ro
@@ -50,6 +52,60 @@ services:
       interval: 15s
       timeout: 3s
       retries: 5
+  artemis-browser:
+    build: ./infra/browser
+    restart: unless-stopped
+    network_mode: none
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [browser-socket:/run/artemis-browser]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    pids_limit: 100
+    shm_size: 128m
+  artemis-browser-login:
+    profiles: [browser-login]
+    build: ./infra/browser-login
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:6080:6080"]
+    networks: [browser-login-egress]
+    volumes: [browser-profile:/data/browser-profile]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./infra/browser-login/seccomp.json
+    mem_limit: 896m
+    pids_limit: 384
+    shm_size: 128m
+    stop_grace_period: 30s
+  artemis-browser-act:
+    build: ./infra/browser-act
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [browser-login-egress]
+    volumes:
+      - browser-profile:/data/browser-profile
+      - browser-act-socket:/run/artemis-browser-act
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./infra/browser-login/seccomp.json
+    mem_limit: 1280m
+    pids_limit: 384
+    shm_size: 256m
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.stat('/run/artemis-browser-act/act.sock')"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
   artemis-web:
     build: ./frontend
     depends_on:
@@ -137,6 +193,9 @@ secrets:
     file: ${ARTEMIS_POSTGRES_PASSWORD_PATH:-/var/lib/artemis-postgres/password}
 volumes:
   memory-data:
+  browser-socket:
+  browser-act-socket:
+  browser-profile:
   postgres-data:
   openbao-data:
 networks:
@@ -149,6 +208,7 @@ networks:
   bridge-internal:
     internal: true
   bridge-egress: {}
+  browser-login-egress: {}
   seerr:
     external: true
     name: seerr_default

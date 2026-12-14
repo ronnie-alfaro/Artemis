@@ -16,6 +16,10 @@ agente, recorre dos habilidades asignadas y vuelve al mismo chat con un resultad
 único. La segunda habilidad puede usar el resultado de la primera en el mismo
 turno, o quedar registrada para ejecutarse cuando venza un plazo.
 
+La ilustración resume cómo una petición puede recorrer dos habilidades y reunir
+sus resultados. Cada habilidad debe estar disponible para ese agente; según la
+tarea, Artemis las ejecuta en secuencia o programa la segunda para más tarde.
+
 ## Capacidades
 
 | Área | Funciones |
@@ -26,7 +30,7 @@ turno, o quedar registrada para ejecutarse cuando venza un plazo.
 | Automatización | [Recordatorios](docs/reminders.md) por fecha, condición o fin de trabajo; [notificaciones](docs/notifications.md) y [webhooks](docs/webhooks.md) autenticados. [Curiosidad](docs/curiosity.md) incorpora consultas HTTP de lectura a partir de contratos OpenAPI compatibles. |
 | Memoria y contexto | Registrar y consultar recuerdos, inspeccionar colecciones y configurar qué información se envía al proveedor conversacional. [Cerebro](docs/brain-ui.md) · [Context Builder](docs/context-builder.md) |
 | Resultados visuales | En WhatsApp, enviar gráficos creados a partir de datos e imágenes como respuesta; recibir imágenes como contexto temporal. [Ingesta de imágenes](docs/image-ingestion.md) |
-| Desarrollo | Delegar trabajos de desarrollo a trabajadores de [Codex](docs/codex.md) y [Antigravity](docs/antigravity.md) instalados en el host. Esos trabajadores son distintos del CLI que solo decide el turno. |
+| Escritura y desarrollo | Taller literario local y funciones de [Substack](docs/substack.md) al configurar sus conexiones. Delegar trabajos de desarrollo a trabajadores de [Codex](docs/codex.md) y [Antigravity](docs/antigravity.md) instalados en el host. Esos trabajadores son distintos del CLI que solo decide el turno. |
 | Operación | Revisar tareas, resultados y cuentas en [Olympus](docs/olympus.md); configurar agentes, conexiones y aprobaciones desde la consola. |
 
 Cada habilidad exige configuración y asignación explícita al agente. Una
@@ -182,6 +186,64 @@ sequenceDiagram
     API->>Chat: Entregar al chat de origen
     Chat-->>Usuario: Resultado de la búsqueda
 ```
+
+## Dos habilidades en una petición
+
+### USGS + gráficos: datos que se convierten en una imagen
+
+> «Muéstrame un gráfico de los sismos recientes por día».
+
+En WhatsApp, Artemis puede consultar `usgs.earthquakes`, conservar los datos
+como resultado de la primera habilidad y pasar sus valores numéricos a
+`charts.render`. La imagen vuelve al mismo chat. La segunda habilidad depende
+de la primera: no son dos consultas independientes.
+
+```mermaid
+flowchart LR
+    A["Mensaje en WhatsApp:<br/>gráfico de sismos"] --> B{"¿USGS está asignada<br/>a este agente?"}
+    B -- Sí --> C["USGS consulta sismos<br/>y devuelve datos por día"]
+    B -- No --> X["Artemis explica que<br/>falta la habilidad"]
+    C --> D["Artemis prepara etiquetas<br/>y valores numéricos"]
+    D --> E["charts.render crea<br/>el gráfico"]
+    E --> F["WhatsApp entrega la imagen<br/>al chat de origen"]
+```
+
+La verificación ocurre antes de consultar; el gráfico usa el resultado de
+USGS y se entrega como imagen. Este flujo de gráficos está integrado en
+WhatsApp. Una API de lectura aprendida por [Curiosidad](docs/curiosity.md)
+también puede aportar los datos de un gráfico.
+
+### Recordatorios + TMDB: una búsqueda futura
+
+> «En dos horas busca Matrix en TMDB y dime qué encuentras».
+
+`reminders.schedule` registra la tarea. Cuando llega la hora, Artemis invoca
+`tmdb.catalog` con el comando guardado y envía el resultado al chat que creó
+el recordatorio. Ambas habilidades deben estar asignadas a ese chat. La
+búsqueda sucede después, no al crear el recordatorio.
+
+```mermaid
+sequenceDiagram
+    actor Usuario
+    participant Chat as WhatsApp o Telegram
+    participant R as Recordatorios
+    participant T as TMDB
+    Usuario->>Chat: En dos horas busca Matrix en TMDB
+    Chat->>R: Registrar fecha y acción para este chat
+    R-->>Chat: Tarea programada
+    Chat-->>Usuario: Confirmación del registro
+    Note over R,T: Al llegar la hora, se verifican los permisos vigentes
+    R->>T: Buscar Matrix
+    T-->>R: Títulos y datos encontrados
+    R->>Chat: Entregar resultado al chat de origen
+    Chat-->>Usuario: Resultado de la búsqueda
+```
+
+El primer resultado confirma la programación; TMDB se consulta al vencer el
+plazo. Una acción que requiera confirmación mantiene su flujo habitual. También
+se pueden encadenar una condición de Usenet y una búsqueda en TMDB, o el fin de
+un trabajo de Codex o Antigravity y una notificación. [Más ejemplos de
+recordatorios](docs/reminders.md).
 
 ## Arquitectura
 
