@@ -27,6 +27,10 @@ DEFAULT_PRESENTATIONS = {
     "browser": SkillPresentation(
         name="Playwright", description="Lee páginas públicas HTTPS desde el chat.",
     ),
+    "substack": SkillPresentation(
+        name="Substack",
+        description="Lee Notes, da Me gusta, publica, comenta y responde comentarios.",
+    ),
     "reminders": SkillPresentation(
         name="Tareas programadas",
         description="Programa avisos o acciones por fecha, plazo o condición.",

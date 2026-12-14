@@ -50,6 +50,23 @@ def test_switching_routes_plain_search_and_help_to_active_skill() -> None:
     asyncio.run(scenario())
 
 
+def test_substack_stays_in_the_conversation_without_a_session() -> None:
+    async def scenario():
+        runtime = build_orchestrator()
+        result = await runtime.handle(IncomingMessage(
+            conversation_id=uuid4(),
+            channel=Channel(
+                name="whatsapp",
+                allowed_capabilities=["assistant.status", "substack.editorial"],
+            ),
+            content="utiliza substack",
+        ))
+        assert "ya está disponible" in result.message.content
+        assert result.plan.nodes[0].agent_name == "status"
+
+    asyncio.run(scenario())
+
+
 def test_custom_name_unknown_skill_and_channel_isolation() -> None:
     async def scenario():
         fake = FakeKarakeep()

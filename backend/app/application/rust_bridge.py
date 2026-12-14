@@ -20,7 +20,12 @@ from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
 from app.application.github_sync import is_sync_command
 from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
-from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat, read_observed
+from app.application.substack_chat import (
+    SUBSTACK_CAPABILITY,
+    SubstackChat,
+    editorial_notice,
+    read_observed,
+)
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
 from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply, chart_requested
@@ -273,9 +278,14 @@ class RustBridge:
         ]
         inventory = payload.get("assigned_skills", [skill["capability"] for skill in skills])
         assigned_skills = [capability for capability in inventory if capability in allowed]
+        if any(skill["capability"] == SUBSTACK_CAPABILITY for skill in skills):
+            if SUBSTACK_CAPABILITY not in assigned_skills:
+                assigned_skills.append(SUBSTACK_CAPABILITY)
         if row["channel"] == "whatsapp" and not external_read and not browser_read:
             skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
             assigned_skills.extend(_IMAGE_CONTRACTS)
+        notice = editorial_notice(skills)
+        instructions = f"{INSTRUCTIONS}\n{notice}" if notice else INSTRUCTIONS
         order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
@@ -284,13 +294,14 @@ class RustBridge:
             "persona_core": payload.get("persona_core"),
             "persona": payload["persona"], "greeting": payload["greeting"], "skills": skills,
             "assigned_skills": assigned_skills,
+            **({"editorial": notice} if notice else {}),
             "message": payload["text"], "image_context": payload["image_context"],
             "history": await self.store.history(row), "observations": observations,
             "actions_remaining": actions_remaining,
         }
         request = {
             "providers": order,
-            "prompt": INSTRUCTIONS + "\n\n" + json.dumps(context, ensure_ascii=False),
+            "prompt": instructions + "\n\n" + json.dumps(context, ensure_ascii=False),
             "capabilities": [skill["capability"] for skill in skills],
             "actions_remaining": actions_remaining,
         }

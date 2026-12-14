@@ -204,6 +204,22 @@ export const skillCatalog: Skill[] = [
       { title: "Leer una página", description: "Extrae el título y texto visible de la página.", icon: "search" },
     ],
   },
+  {
+    id: "substack", name: "Substack", category: "Escritura", icon: "edit",
+    service: "Notes de Substack",
+    description: "Lee Notes, da Me gusta, publica las suyas, comenta Notes de otras cuentas y responde comentarios.",
+    confirmation: "Comentar o responder publica con la cuenta de Artemis.",
+    workflow: { title: "Comentar una Note desde el chat", steps: [
+      { title: "Envías el enlace", description: "Pide un comentario o una respuesta y acompáñalo con la Note." },
+      { title: "Artemis lee el hilo", description: "Recupera el texto y los comentarios con su identificador." },
+      { title: "Publica tu pedido", description: "Comenta la Note de otra cuenta o responde un comentario del hilo." },
+    ]},
+    capabilities: [
+      { title: "Leer y reaccionar", description: "Lee la Note o el artículo y puede dar Me gusta si el mensaje lo autoriza.", icon: "search" },
+      { title: "Comentar una Note", description: "Publica un comentario en la Note de otra cuenta.", icon: "edit" },
+      { title: "Responder un comentario", description: "Contesta un comentario del hilo usando el identificador leído.", icon: "check" },
+    ],
+  },
 ];
 
 export const terraquake: Skill = {

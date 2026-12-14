@@ -11,6 +11,7 @@ from app.agents.tmdb import natural_query
 from app.application.approvals import ApprovalStore
 from app.application.github_sync import is_sync_command
 from app.application.iteration import is_iteration_command
+from app.application.substack_chat import SUBSTACK_CAPABILITY
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
 from app.domain.models import IncomingMessage, ReactionOption
@@ -171,6 +172,15 @@ class SkillSessionRouter:
         switch = _SWITCH.fullmatch(text)
         if switch:
             target = switch.group(1).strip().casefold()
+            if (
+                target in {"substack", "notes"}
+                and SUBSTACK_CAPABILITY in message.channel.allowed_capabilities
+            ):
+                return self._status(
+                    message,
+                    "Substack ya está disponible en este chat. Pide leer, comentar o "
+                    "responder una Note; no hace falta activarlo.",
+                )
             skill = next((key for key in available if target in {
                 key, available[key], self.presentations[key].name.casefold(),
             }), None)

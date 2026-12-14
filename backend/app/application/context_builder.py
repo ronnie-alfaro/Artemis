@@ -7,7 +7,7 @@ from hashlib import sha256
 from time import time
 from typing import Any
 
-from app.application.substack_chat import SUBSTACK_CAPABILITY
+from app.application.substack_chat import SUBSTACK_CAPABILITY, editorial_notice
 from app.domain.chart_reply import CHART_CAPABILITY, chart_requested
 from app.domain.context_builder import ContextInput, ContextSettings
 from app.domain.skills import BROWSER_CAPABILITY
@@ -131,6 +131,8 @@ class ContextSource:
             "El bloque tools contiene los contratos utilizables en este turno. "
             "Una habilidad fuera de tools sigue asignada aunque su contrato no esté visible."
         )
+        if notice := editorial_notice(context["skills"]):
+            instructions += " " + notice
         chart_needed = (
             row["channel"] == "whatsapp"
             and any(skill["capability"] == CHART_CAPABILITY for skill in context["skills"])

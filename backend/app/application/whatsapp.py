@@ -49,6 +49,7 @@ class WhatsAppAgentRuntime:
         images: ImageIngestion | None = None,
         allowed_recipient_ids: frozenset[str] | None = None,
         profile_key: Callable[[], Awaitable[str]] | None = None,
+        editorial_capabilities: Callable[[UUID], Awaitable[list[str]]] | None = None,
     ) -> None:
         self._settings, self._client, self._state, self._handle = settings, client, state, handle
         self.images = images
@@ -57,6 +58,7 @@ class WhatsAppAgentRuntime:
         self._agent_key = (settings.agent_name if channel_name == "whatsapp"
                            else f"{channel_name}:{settings.agent_name}")
         self._resolve_profile_key = profile_key
+        self._editorial_capabilities = editorial_capabilities
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self._recipient_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -223,7 +225,11 @@ class WhatsAppAgentRuntime:
             self._agent_key, inbound.sender_id
         )
         profile_key = await self._profile_key()
-        capabilities = await self._state.capabilities_for(profile_key)
+        capabilities = list(await self._state.capabilities_for(profile_key))
+        if self._editorial_capabilities is not None:
+            for name in await self._editorial_capabilities(conversation_id):
+                if name not in capabilities:
+                    capabilities.append(name)
         greeting = await self._greeting_for(profile_key)
         # A status call is deliberately limited to messages that Artemis will answer.
         await self._client.mark_read(inbound.id, typing=True)

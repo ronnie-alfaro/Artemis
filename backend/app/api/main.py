@@ -4,7 +4,7 @@ import asyncio
 import os
 import re
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
@@ -86,7 +86,8 @@ from app.application.reminder_chat import ReminderChat
 from app.application.reminders import ReminderService, ReminderWorker
 from app.application.rust_bridge import RustBridge
 from app.application.skill_sessions import SkillSessionRouter
-from app.application.substack_chat import SubstackChat
+from app.application.substack_chat import SKILL as SUBSTACK_SKILL
+from app.application.substack_chat import SUBSTACK_CAPABILITY, SubstackChat
 from app.application.webhook_notifications import WebhookNotificationWorker
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.channels import (
@@ -141,6 +142,7 @@ from app.domain.whatsapp import (
 )
 from app.infrastructure.agent_directory import PostgresAgentDirectory
 from app.infrastructure.approval_state import PostgresApprovalStore
+from app.infrastructure.buffer_http import BUFFER_API_KEY
 from app.infrastructure.channel_config import PostgresChannelConfigurationStore
 from app.infrastructure.config_cipher import ConfigurationEncryptionError, configured_cipher
 from app.infrastructure.conversation_bridge import BridgeStore
@@ -158,11 +160,13 @@ from app.infrastructure.seerr_unconfigured import UnconfiguredSeerrClient
 from app.infrastructure.service_secrets import (
     clear_service_secrets,
     load_service_secrets,
+    protected_service_secret,
     service_secret,
     service_secret_source,
 )
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
+from app.infrastructure.substack_http import SESSION_SECRET
 from app.infrastructure.telegram_http import HttpTelegramClient
 from app.infrastructure.tmdb import TmdbClient
 from app.infrastructure.usenet_config import PostgresUsenetConfigurationStore
@@ -255,16 +259,16 @@ def build_orchestrator(
     reminders = ReminderService(tools)
     reminders_agent = RemindersAgent(reminders)
     agents.register(reminders_agent)
-    status_agent = StatusAgent(
-        {
-            capability.name: capability.help_text or capability.description
-            for agent in (
-                *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-                google_agent, reminders_agent, usgs_agent, browser_agent,
-            )
-            for capability in agent.definition.capabilities
-        }
-    )
+    skill_help = {
+        capability.name: capability.help_text or capability.description
+        for agent in (
+            *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+            google_agent, reminders_agent, usgs_agent, browser_agent,
+        )
+        for capability in agent.definition.capabilities
+    }
+    skill_help[SUBSTACK_CAPABILITY] = SUBSTACK_SKILL["help"]
+    status_agent = StatusAgent(skill_help)
     agents.register(status_agent)
     conversation_agent = ConversationAgent(antigravity_queue, agents, approvals)
     conversation_agent.learned_queries = curiosity_tool.learned_queries
@@ -444,6 +448,10 @@ def create_app() -> FastAPI:
         if images:
             await images.start()
 
+        editorial_capabilities: dict[
+            str, Callable[[str, UUID], Awaitable[list[str]]]
+        ] = {}
+
         def channel_factory(
             provider: Provider, connection: ChannelConnection,
         ) -> WhatsAppAgentRuntime:
@@ -457,6 +465,12 @@ def create_app() -> FastAPI:
                 assert directory is not None
                 return directory.key(await directory.resolve(provider, connection.agent_name))
 
+            async def editorial(conversation_id: UUID) -> list[str]:
+                resolve = editorial_capabilities.get("resolve")
+                if provider != "whatsapp" or resolve is None:
+                    return []
+                return await resolve(connection.agent_name, conversation_id)
+
             return WhatsAppAgentRuntime(
                 settings, client, PostgresWhatsAppStateStore(database_url, owner_id=owner),
                 orchestrator.handle,
@@ -466,6 +480,7 @@ def create_app() -> FastAPI:
                     if provider == "telegram" else None
                 ),
                 profile_key=profile_key if directory else None,
+                editorial_capabilities=editorial,
             )
 
         async def validate_telegram(connection: ChannelConnection) -> None:
@@ -531,6 +546,13 @@ def create_app() -> FastAPI:
                         == expected)
 
         substack_chat = SubstackChat(workshop, editorial_recipient)
+
+        async def resolve_editorial(bot: str, conversation: UUID) -> list[str]:
+            if await substack_chat.available("whatsapp", bot, conversation):
+                return [SUBSTACK_CAPABILITY]
+            return []
+
+        editorial_capabilities["resolve"] = resolve_editorial
         conversation_worker.substack_chat = substack_chat
         conversation_adapter = orchestrator.registry.get("conversation")  # type: ignore[attr-defined]
         if isinstance(conversation_adapter, ConversationAgent):
@@ -1059,12 +1081,22 @@ def create_app() -> FastAPI:
             last_test="Conexión verificada",
         )
 
+    def editorial_skill_enabled() -> bool:
+        return bool(
+            protected_service_secret(BUFFER_API_KEY) or protected_service_secret(SESSION_SECRET)
+        )
+
+    def with_editorial(capabilities: list[str]) -> list[str]:
+        if not editorial_skill_enabled() or SUBSTACK_CAPABILITY in capabilities:
+            return capabilities
+        return [*capabilities, SUBSTACK_CAPABILITY]
+
     @app.get("/api/v1/agents/whatsapp/{agent_name}/skills", response_model=WhatsAppSkillBinding)
     async def whatsapp_skills(agent_name: str) -> WhatsAppSkillBinding:
         runtime = configured_whatsapp_runtime_for(agent_name)
         return WhatsAppSkillBinding(
             agent_name=agent_name,
-            capabilities=await runtime.capabilities(),
+            capabilities=with_editorial(await runtime.capabilities()),
             available_capabilities=whatsapp_assignable_capabilities(),
         )
 
@@ -1074,9 +1106,11 @@ def create_app() -> FastAPI:
     ) -> WhatsAppSkillBinding:
         runtime = configured_whatsapp_runtime_for(agent_name)
         available = whatsapp_assignable_capabilities()
-        # The status capability is mandatory and returned by GET. Accept it on
-        # round trips from clients, but persist only optional skill selections.
-        optional_capabilities = set(payload.capabilities) - {"assistant.status"}
+        # Status and the editorial skill are fixed. Accept them on round trips,
+        # but persist only optional skill selections.
+        optional_capabilities = set(payload.capabilities) - {
+            "assistant.status", SUBSTACK_CAPABILITY,
+        }
         unknown = sorted(optional_capabilities - set(available))
         if unknown:
             raise HTTPException(
@@ -1085,7 +1119,7 @@ def create_app() -> FastAPI:
         await runtime.set_capabilities(sorted(optional_capabilities))
         return WhatsAppSkillBinding(
             agent_name=agent_name,
-            capabilities=await runtime.capabilities(),
+            capabilities=with_editorial(await runtime.capabilities()),
             available_capabilities=available,
         )
 
