@@ -105,8 +105,8 @@
   backdrop-filter: blur(12px);
 }
 @media (max-width: 800px) {
-  .sign-in { grid-template-columns: minmax(0, 1fr); }
-  .sign-in::before { height: 168px; }
+  .sign-in { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
+  .sign-in::before { height: 180px; }
 }
 
 .olympus-panel { padding: 24px; margin-bottom: 20px; }
