@@ -9,7 +9,7 @@ it("plays an audio-only reply with a synchronized speaking state and optional tr
   const fetch = vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 202 }))
     .mockResolvedValueOnce(Response.json({ pending: false, text: "Hola.", mode: "voice", autoplay: false }))
-    .mockResolvedValueOnce(new Response(new Blob(["audio"]), { headers: { "Content-Type": "audio/wav" } }));
+    .mockResolvedValueOnce(new Response(new TextEncoder().encode("RIFF"), { headers: { "Content-Type": "audio/wav" } }));
   vi.stubGlobal("fetch", fetch);
   Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:artemis"), configurable: true });
   Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });

@@ -278,9 +278,14 @@ async def test_web_turns_with_postgres_and_account_isolation(tmp_path, monkeypat
                 "image_context": "", "skills": [], "approval_ids": [],
             })
             assert await bridge.process_turn()
-            history_prompt = decide.await_args.args[0]["prompt"]
-            assert '"reply": "Hola. Soy Artemis."' in history_prompt
-            assert '"reply": "[ARTEMIS_VOICE]' not in history_prompt
+            request = decide.await_args.args[0]
+            if request["prompt"]:
+                assert '"reply": "Hola. Soy Artemis."' in request["prompt"]
+                assert '"reply": "[ARTEMIS_VOICE]' not in request["prompt"]
+            else:
+                assert request["contexts"]
+                for context in request["contexts"].values():
+                    assert context["history"][-1]["reply"] == "Hola. Soy Artemis."
             assert not await bridge.deliver()
     finally:
         await store.pool.execute("DELETE FROM bridge_turns WHERE bot=$1", str(owner))
