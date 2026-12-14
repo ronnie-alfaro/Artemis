@@ -9,6 +9,5 @@ RUN apt-get update \
     && install -d -o browser -g browser -m 0750 /run/artemis-browser-act /data/browser-profile \
     && rm -rf /var/lib/apt/lists/*
 COPY server.py /app/server.py
-COPY entrypoint.sh /app/entrypoint.sh
-RUN chmod 0755 /app/entrypoint.sh
-ENTRYPOINT ["/app/entrypoint.sh"]
+USER browser
+CMD ["python", "/app/server.py"]
