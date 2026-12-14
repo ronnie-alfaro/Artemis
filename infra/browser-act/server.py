@@ -27,7 +27,12 @@ _NOTE_URL = re.compile(
 )
 _COMMENT_BOX = re.compile(r"comentario|comment|reply|responder", re.IGNORECASE)
 _NOTE_BOX = re.compile(r"pensando|on your mind|write a note|nueva note", re.IGNORECASE)
-_COMMENT_BUTTON = re.compile(r"comment|comentar|reply|responder", re.IGNORECASE)
+_OPEN_REPLY = re.compile(
+    r"leave a reply|write a reply|dejar una respuesta|deja una respuesta"
+    r"|escribe una respuesta|escribir una respuesta",
+    re.IGNORECASE,
+)
+_SUBMIT = re.compile(r"^(?:post|publicar|reply|responder|comment|comentar)$", re.IGNORECASE)
 logger = logging.getLogger("browser-act")
 
 
@@ -65,10 +70,7 @@ def start_display() -> bool:
     return False
 
 
-def post_comment(page: Page, text: str) -> dict[str, str]:
-    current = urlsplit(page.url)
-    if "sign-in" in current.path or current.path.startswith("/login"):
-        return {"state": "needs_login"}
+def _editor(page: Page):
     boxes = page.locator("textarea, [contenteditable='true']")
     chosen = None
     for index in range(boxes.count()):
@@ -85,25 +87,64 @@ def post_comment(page: Page, text: str) -> dict[str, str]:
         chosen = item
         if _COMMENT_BOX.search(label):
             break
+    return chosen
+
+
+def _button_text(item) -> str:
+    return " ".join(part.strip() for part in (
+        item.inner_text(), item.get_attribute("aria-label") or "",
+    ) if part and part.strip())
+
+
+def _matching_button(page: Page, name: re.Pattern[str], root=None):
+    buttons = (page if root is None else root).get_by_role("button")
+    target = None
+    for index in range(buttons.count()):
+        item = buttons.nth(index)
+        if item.is_visible() and item.is_enabled() and name.search(_button_text(item)):
+            target = item
+    return target
+
+
+def _click_visible(page: Page, name: re.Pattern[str]) -> bool:
+    target = _matching_button(page, name)
+    if target is None:
+        return False
+    target.click()
+    return True
+
+
+def _submit(page: Page, editor):
+    dialog = page.locator("[role='dialog']").filter(has=editor)
+    form = page.locator("form").filter(has=editor)
+    root = dialog if dialog.count() else form if form.count() else None
+    return _matching_button(page, _SUBMIT, root)
+
+
+def post_comment(page: Page, text: str) -> dict[str, str]:
+    current = urlsplit(page.url)
+    if "sign-in" in current.path or current.path.startswith("/login"):
+        return {"state": "needs_login"}
+    chosen = _editor(page)
+    if chosen is None and _click_visible(page, _OPEN_REPLY):
+        for _ in range(10):
+            page.wait_for_timeout(200)
+            chosen = _editor(page)
+            if chosen is not None:
+                break
     if chosen is None:
-        return {"state": "needs_login"} if _sign_in(page) else {
-            "state": "rejected",
-        }
+        return {"state": "needs_login"} if _sign_in(page) else {"state": "rejected"}
     chosen.click()
     try:
         chosen.fill(text)
     except Error:
         page.keyboard.insert_text(text)
-    form = page.locator("form").filter(has=chosen)
-    button = (
-        form.get_by_role("button", name=_COMMENT_BUTTON) if form.count()
-        else page.get_by_role("button", name=_COMMENT_BUTTON)
-    )
     target = None
-    for index in range(button.count()):
-        item = button.nth(index)
-        if item.is_visible() and item.is_enabled():
-            target = item
+    for _ in range(16):
+        target = _submit(page, chosen)
+        if target is not None:
+            break
+        page.wait_for_timeout(250)
     if target is None:
         return {"state": "rejected"}
     target.click()
@@ -171,10 +212,25 @@ def publish(url: str, text: str) -> dict[str, str]:
 
                     page.route("**/*", allow)
                     page.set_default_timeout(12_000)
+                    write_status: list[int] = []
+
+                    def remember(response) -> None:
+                        path = urlsplit(response.url).path
+                        if response.request.method == "POST" and path == "/api/v1/comment/feed":
+                            write_status.append(response.status)
+
+                    page.on("response", remember)
                     page.goto(url, wait_until="domcontentloaded", timeout=25_000)
                     if not host_allowed(page.url):
                         return {"state": "rejected"}
-                    return post_comment(page, text)
+                    result = post_comment(page, text)
+                    if result["state"] == "uncertain" and write_status and write_status[-1] >= 400:
+                        logger.info(
+                            "Substack rechazó el comentario del navegador con HTTP %s",
+                            write_status[-1],
+                        )
+                        return {"state": "rejected"}
+                    return result
                 finally:
                     context.close()
         except (Error, PlaywrightTimeout, OSError):
