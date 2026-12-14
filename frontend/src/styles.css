@@ -76,26 +76,9 @@
 .bridge-enabled > input { margin: 0; }
 
 .sign-in {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 440px);
-  align-items: center;
-  justify-items: stretch;
-  gap: 28px;
   min-height: 100svh;
-  padding: clamp(16px, 3vw, 36px);
-  background: var(--bg);
+  background: #0d102e url("/images/artemis-login-temple-nes.webp") 16% center / cover no-repeat;
 }
-.sign-in::before {
-  content: "";
-  width: 100%;
-  height: min(70vh, 620px);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: #0d102e url("/images/artemis-login-temple-nes.webp") center / cover no-repeat;
-  box-shadow: var(--shadow);
-}
-.sign-in > .panel { width: min(440px, 100%); justify-self: center; }
-.login-glow { display: none; }
 .session-user { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .binding-save {
   position: sticky;
@@ -103,10 +86,6 @@
   z-index: 2;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(12px);
-}
-@media (max-width: 800px) {
-  .sign-in { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
-  .sign-in::before { height: 180px; }
 }
 
 .olympus-panel { padding: 24px; margin-bottom: 20px; }
