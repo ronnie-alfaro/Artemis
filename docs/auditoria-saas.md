@@ -1,30 +1,36 @@
-# Auditoría de preparación SaaS
+# Preparación operativa de Artemis SaaS
 
-Artemis puede seguir operando como instalación administrada por Ronnie. La apertura a clientes queda condicionada al aislamiento de datos y ejecución. Las cuentas que se preparan en Olympus siguen pendientes durante esta etapa.
+Artemis permite a equipos operar agentes conversacionales en WhatsApp y Telegram desde una consola administrativa. La edición disponible funciona como instalación privada administrada. Este documento define las condiciones que deben cumplirse antes de incorporar clientes a un servicio compartido.
 
-## Controles de esta revisión
+## Alcance de la edición actual
 
-| Área | Control |
+| Área | Implementación en el repositorio |
 | --- | --- |
-| Autenticación | El Compose principal exige una configuración de acceso válida. Los endpoints de instalación solo admiten una sesión administrativa o el token de automatización existente. |
-| Telemetría | Las métricas requieren autenticación cuando la API está protegida. El identificador de ruta en Prometheus usa la plantilla del endpoint o un valor fijo. |
-| Respuestas y navegador | El API marca las respuestas como `no-store`, limita el identificador de solicitud y deshabilita la documentación interactiva en producción. El proxy limita orígenes de formularios y bloquea objetos embebidos. |
-| Compilaciones | GitHub Actions usa acciones fijadas por SHA. Python, Node y Rust toman dependencias de sus archivos de bloqueo. Las imágenes de aplicación fijan sus bases por digest y el modelo de embeddings fija su revisión. |
-| Entrega | CI prueba los tres componentes, ejecuta integraciones con PostgreSQL y el bridge de prueba, y escanea sus imágenes. Las releases requieren CI, escanean cada imagen publicable y suben a GHCR la imagen que pasó ese escaneo. Los escaneos bloquean vulnerabilidades altas y críticas con corrección disponible. CodeQL conserva SARIF para revisión cuando Code Scanning no está disponible. |
+| Canales y agentes | Configuración de WhatsApp y Telegram, perfiles de agente y asignación de habilidades desde el panel. |
+| Acceso administrativo | El Compose principal exige una configuración de acceso. Los endpoints de instalación utilizan sesión administrativa o credencial de automatización. Las cuentas pendientes de Olympus permanecen deshabilitadas. |
+| Propiedad de canales | Las conexiones persistidas de WhatsApp y Telegram se guardan por propietario y proveedor. El contexto de cifrado incluye ambos valores. Las credenciales del entorno siguen bajo el ámbito de la instalación. [Aislamiento por cuenta](aislamiento-cuentas.md) |
+| Ejecución | Las operaciones sensibles pueden requerir aprobación humana. Los workers de desarrollo usan permisos y recursos de la instalación. |
+| Telemetría y entrega | Métricas autenticadas cuando la API está protegida, pruebas de componentes en CI, análisis de secretos y escaneo de imágenes. Las condiciones para publicar imágenes se definen en los flujos de GitHub Actions. |
 
-## Dependencias revisadas
+## Criterios para incorporar clientes
 
-Se actualizaron `certifi` y `pytest` tras detectar versiones vulnerables. Las imágenes instalan parches de su distribución y la web usa Nginx de Alpine, sin módulos opcionales. El escaneo de Python conserva excepciones explícitas para cuatro avisos de ChromaDB sin corrección reportada por el catálogo de avisos al revisar el proyecto. Se refieren al servidor independiente y sus controles de acceso. Artemis usa `PersistentClient` en proceso. Mantener ChromaDB sin un servidor HTTP y revisar esas excepciones regularmente es parte del criterio de operación.
+Los responsables de cada área se indican por función. Antes del piloto, dirección debe asignar una persona a cada función y registrar la evidencia de aceptación del control.
 
-## Requisitos antes de habilitar clientes
-
-| Prioridad | Hallazgo | Criterio de salida |
+| Etapa | Responsable | Evidencia de aceptación |
 | --- | --- | --- |
-| P0 | Los almacenes de agentes, canales, memoria, webhooks, notificaciones y trabajos todavía comparten el ámbito de instalación. | Identificador de cuenta obligatorio en la sesión, las consultas y los trabajos, con pruebas persistentes entre dos cuentas para lectura, escritura y entrega asíncrona. |
-| P0 | Codex, Antigravity y el bridge operan recursos de la instalación. | Aislar ejecución, red, almacenamiento y credenciales por cuenta antes de habilitar estos workers para clientes. Mantener límites de tiempo y recursos por cuenta. |
-| P0 | El token de automatización conserva privilegios administrativos amplios. OpenBao deriva el cifrado por integración; el AppRole tiene acceso al ámbito de instalación. | Inventariar consumidores del token y migrarlos a credenciales con ámbitos y revocación. Incluir dueño e identificador en el contexto de cada secreto y autorizar las operaciones en el servicio que consume la credencial. |
-| P1 | Alta de usuarios, recuperación, autenticación reforzada y auditoría aún están acotadas. | Probar invitaciones de un solo uso, revocación y recuperación. Exigir autenticación reforzada para funciones administrativas y retener eventos sin secretos. |
-| P1 | PostgreSQL, OpenBao y los servicios de ejecución dependen de un host; la disponibilidad de la API no ejercita todas las dependencias. | Probar restauración coordinada de PostgreSQL y OpenBao, definir objetivos de recuperación, readiness de dependencias y alertas operativas. |
-| P1 | Faltan controles y procesos comerciales por cuenta. | Definir cuotas, retención y borrado de datos, auditoría, responsables de incidentes y validación repetible de releases en staging. |
+| Piloto | Plataforma y seguridad | Aislamiento comprobado entre dos cuentas para sesiones, agentes, conversaciones, memoria, aprobaciones, webhooks y entregas diferidas. Pruebas de lectura, escritura y reintentos con identificadores coincidentes. |
+| Piloto | Plataforma y seguridad | Trabajos vinculados a su cuenta desde la solicitud hasta la entrega. Cualquier worker habilitado para clientes demuestra separación de ejecución, red, credenciales y almacenamiento, con límites de recursos por cuenta. |
+| Piloto | Seguridad | Credenciales de automatización por ámbito, con revocación y rotación probadas. Acceso a secretos autorizado por cuenta e integración. Registro de acciones administrativas y accesos sin datos sensibles. |
+| Piloto | Operaciones | Restauración ensayada de PostgreSQL, memoria, colas y claves aplicables. Registro de integridad y tiempos reales de recuperación. Alertas probadas para indisponibilidad de dependencias y atraso de colas. |
+| Disponibilidad comercial | Producto y soporte | Alta, baja, recuperación de acceso y gestión de incidentes documentadas y ensayadas. Titulares, horarios y canales de escalamiento definidos. |
+| Disponibilidad comercial | Producto y operaciones | Cuotas, reglas de retención, exportación y borrado comprobadas por cuenta. Objetivos de servicio y recuperación definidos a partir de mediciones operativas. |
+| Disponibilidad comercial | Ingeniería y seguridad | Entrega validada en staging, controles requeridos y revisión en `main`, publicación trazable y plan de reversión probado, incluidas las migraciones de datos. |
 
-La API de GitHub reportó que `main` carece de protección. Antes de publicar releases comerciales, exige checks y revisión en esa rama y limita quién puede crear etiquetas de versión. El escaneo automatizado complementa la revisión humana y las pruebas de aislamiento.
+## Operación y gobierno de releases
+
+- **Incidentes.** Operaciones mantiene el registro de severidad, impacto por cuenta, responsable, comunicaciones y acciones de seguimiento. Seguridad participa cuando hay indicios de exposición o pérdida de datos.
+- **Cambios.** Ingeniería registra la versión, los cambios de esquema, las comprobaciones de staging y el procedimiento de reversión. Operaciones verifica salud, dependencias, colas y entrega tras el despliegue.
+- **Dependencias.** Seguridad revisa los resultados de escaneo y documenta cada excepción con alcance, responsable y fecha de revisión. Las excepciones históricas de ChromaDB corresponden al servidor independiente. La instalación descrita usa `PersistentClient` en el proceso de la API.
+- **Compromisos con clientes.** Producto y operaciones aprueban las condiciones de soporte, retención y disponibilidad después de verificar los controles de la etapa correspondiente.
+
+[Despliegue](deployment.md) · [Seguridad](security.md) · [Aislamiento por cuenta](aislamiento-cuentas.md) · [Hoja de ruta](roadmap.md)

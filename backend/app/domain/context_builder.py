@@ -39,7 +39,7 @@ def default_components() -> dict[Component, Policy]:
 
 class ContextSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    enabled: bool = False
+    enabled: bool = True
     mode: Literal["conservador", "equilibrado", "agresivo", "personalizado"] = "equilibrado"
     budget: int = Field(default=12000, ge=1024, le=64000)
     response_reserve: int = Field(default=1600, ge=128, le=32000)
@@ -58,11 +58,11 @@ class ContextSettings(BaseModel):
     memory_recency: float = Field(default=0.15, ge=0, le=1)
     deduplicate: bool = True
     adaptive_calibration: bool = True
-    dynamic_tools: bool = False
+    dynamic_tools: bool = True
     include_dependencies: bool = True
     max_tools: int = Field(default=5, ge=1, le=40)
     tool_threshold: int = Field(default=1, ge=0, le=12)
-    full_catalog_fallback: bool = True
+    full_catalog_fallback: bool = False
     bytes_per_token: int = Field(default=3, ge=1, le=8)
     input_price_per_million: float | None = Field(default=None, ge=0, le=10000)
     output_price_per_million: float | None = Field(default=None, ge=0, le=10000)

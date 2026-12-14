@@ -106,7 +106,12 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     assert payload["skills"] == skills
     assert all(skill["capability"] in payload["instructions"] for skill in skills)
     assert "codex.assistant" in payload["instructions"]
-    assert merge_settings({"enabled": True}).runtime()["dynamic_tools"] is False
+    defaults = merge_settings()
+    assert defaults.enabled is True
+    assert defaults.dynamic_tools is True
+    assert defaults.full_catalog_fallback is False
+    assert merge_settings({"enabled": True}).runtime()["dynamic_tools"] is True
+    assert merge_settings({"mode": "conservador"}).runtime()["dynamic_tools"] is False
 
 
 @pytest.mark.asyncio

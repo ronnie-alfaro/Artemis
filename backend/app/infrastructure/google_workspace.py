@@ -28,7 +28,7 @@ SCOPES = (
     "https://www.googleapis.com/auth/drive",
 )
 REDIRECT = "http://localhost:8765"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
+OAUTH_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 
 class GoogleError(Exception):
@@ -66,7 +66,7 @@ class GoogleWorkspace:
     async def token(self, credentials: dict[str, str], **fields: str) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
             try:
-                response = await client.post(TOKEN_URL, data={**credentials, **fields})
+                response = await client.post(OAUTH_ENDPOINT, data={**credentials, **fields})
                 response.raise_for_status()
                 data: dict[str, Any] = response.json()
                 return data

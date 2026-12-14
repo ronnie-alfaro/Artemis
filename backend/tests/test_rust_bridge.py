@@ -95,6 +95,8 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
     if not os.getenv("ARTEMIS_CONTEXT_TOKEN"):
         pytest.skip("requires an authenticated test bridge")
     from app.application.rust_bridge import INSTRUCTIONS
+    from app.domain.chart_reply import CHART_SKILL
+    from app.domain.image_reply import IMAGE_REPLY_SKILL
 
     store = BridgeStore(DSN)
     await store.start()
@@ -133,6 +135,9 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
         context = {
             **payload, "message": payload["text"], "observations": [], "actions_remaining": 4,
         }
+        if channel == "whatsapp":
+            context["skills"] = [*payload["skills"], IMAGE_REPLY_SKILL, CHART_SKILL]
+        capabilities = [skill["capability"] for skill in context["skills"]]
         prepared, _, _ = await bridge.context_source.prepare(
             row, context, INSTRUCTIONS, settings, persist=False,
         )
@@ -141,11 +146,11 @@ async def test_context_runtime_matches_preview_and_persists_metrics(channel):
             payload={"provider": primary, "context": prepared},
         )
         preview = response.json()
-        assert preview["capabilities"] == ["seerr.media"]
+        assert set(preview["capabilities"]) == set(capabilities)
         assert "Soy Artemis" in preview["prompt"]
         context_request = {
             "providers": [primary], "prompt": "",
-            "actions_remaining": 4, "capabilities": ["seerr.media"],
+            "actions_remaining": 4, "capabilities": capabilities,
             "contexts": {primary: prepared}, "scope": f"{channel}:{bot}:{conversation}",
         }
         unauthenticated = await bridge.client.post(BRIDGE + "/v1/context/decide",
