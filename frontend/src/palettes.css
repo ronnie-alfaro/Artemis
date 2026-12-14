@@ -60,9 +60,11 @@
   --muted: color-mix(in srgb, var(--palette-banner) 78%, var(--surface));
   --text: color-mix(in srgb, var(--palette-banner) 88%, #111);
   --blue: var(--palette-color);
+  --accent: var(--palette-color);
+  --accent-ink: var(--palette-paper);
   --soft: color-mix(in srgb, var(--palette-color) 10%, var(--surface));
   --violet: var(--blue);
-  --shadow: 3px 3px 0 color-mix(in srgb, var(--palette-color) 23%, var(--surface));
+  --shadow: 0 1px 2px #2118310a, 0 5px 16px #21183108;
 }
 
 :root[data-theme="dark"][data-palette]:not([data-palette="lavender"]) {
@@ -74,6 +76,8 @@
   --muted: color-mix(in srgb, var(--palette-dark-color) 33%, #c8c5c9);
   --text: color-mix(in srgb, var(--palette-dark-color) 20%, #fff);
   --blue: var(--palette-dark-color);
+  --accent: var(--palette-dark-color);
+  --accent-ink: var(--palette-banner);
   --soft: var(--surface-raised);
-  --shadow: 3px 3px 0 color-mix(in srgb, var(--bg) 65%, black);
+  --shadow: 0 1px 2px #0003, 0 5px 16px #0002;
 }
