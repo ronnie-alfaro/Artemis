@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "./api";
 import "./voice-engine.css";
 
@@ -37,13 +37,18 @@ async function checked(response: Response) {
   return response;
 }
 
-function Playback({ url, autoplay, onSpeaking }: { url: string; autoplay?: boolean; onSpeaking?: (value: boolean) => void }) {
+function Playback({ url, autoplay, onSpeaking }: {
+  url: string; autoplay?: boolean; onSpeaking?: (audio: HTMLAudioElement, value: boolean) => void;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
-  const stop = () => onSpeaking?.(false);
-  useEffect(() => () => onSpeaking?.(false), [onSpeaking, url]);
+  const stop = () => { if (ref.current) onSpeaking?.(ref.current, false); };
+  useEffect(() => {
+    const audio = ref.current;
+    return () => { if (audio) onSpeaking?.(audio, false); };
+  }, [onSpeaking, url]);
   return <div className="voice-player">
     <audio ref={ref} src={url} controls autoPlay={autoplay} preload="metadata" aria-label="Respuesta de voz de Artemis"
-      onPlaying={() => onSpeaking?.(true)} onPause={stop} onEnded={stop} onError={stop}
+      onPlaying={event => onSpeaking?.(event.currentTarget, true)} onPause={stop} onEnded={stop} onError={stop}
       onWaiting={stop} onEmptied={stop} onSeeking={stop}/>
     <div className="voice-player-actions">
       <button type="button" onClick={() => {
@@ -137,6 +142,17 @@ export function VoiceChat({ onSpeaking }: { onSpeaking: (value: boolean) => void
   const [items, setItems] = useState<ChatItem[]>([]);
   const [busy, setBusy] = useState(false);
   const urls = useRef<string[]>([]);
+  const playing = useRef<HTMLAudioElement | null>(null);
+  const playback = useCallback((audio: HTMLAudioElement, active: boolean) => {
+    if (active) {
+      const previous = playing.current;
+      playing.current = audio;
+      if (previous && previous !== audio) previous.pause();
+    } else if (playing.current === audio) {
+      playing.current = null;
+    } else return;
+    onSpeaking(active);
+  }, [onSpeaking]);
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => {
     current.current?.abort();
@@ -173,6 +189,14 @@ export function VoiceChat({ onSpeaking }: { onSpeaking: (value: boolean) => void
           const audio = URL.createObjectURL(await response.blob());
           if (signal.aborted) { URL.revokeObjectURL(audio); return; }
           urls.current.push(audio);
+          if (urls.current.length > 3) {
+            const oldest = urls.current.shift();
+            if (oldest) {
+              URL.revokeObjectURL(oldest);
+              setItems(previous => previous.map(item => item.audio === oldest
+                ? { ...item, audio: undefined, reply: item.reply ?? item.transcript } : item));
+            }
+          }
           update({ audio, autoplay: turn.autoplay, transcript: turn.text, reply: turn.mode === "both" ? turn.text : undefined });
         } catch {
           if (!signal.aborted) update({ reply: `No pude preparar el audio. Te lo dejo por escrito.\n\n${turn.text}` });
@@ -191,7 +215,7 @@ export function VoiceChat({ onSpeaking }: { onSpeaking: (value: boolean) => void
       {items.map(item => <article key={item.id}>
         <p><strong>Tú</strong>{" "}{item.text}</p>
         {item.reply && <p><strong>Artemis</strong>{" "}{item.reply}</p>}
-        {item.audio && <Playback url={item.audio} autoplay={item.autoplay} onSpeaking={onSpeaking}/>}
+        {item.audio && <Playback url={item.audio} autoplay={item.autoplay} onSpeaking={playback}/>}
         {item.audio && !item.reply && <details><summary>Transcripción</summary><p>{item.transcript}</p></details>}
       </article>)}
       {busy && <p role="status">Artemis está respondiendo…</p>}

@@ -441,11 +441,17 @@ class SubstackChat:
                 SELECT count(*) >= 5
                        OR coalesce(max(created_at) > now() - interval '1 minute', false)
                 FROM substack_discussions
-                WHERE operation='NoteReply' AND created_at > now() - interval '1 day'
+                WHERE operation IN ('NoteReply', 'NoteReplyRetry')
+                  AND created_at > now() - interval '24 hours'
             """)
             if limited:
                 return "Se alcanzó el límite de comentarios en Substack."
             if previous:
+                # Preserve the first attempt and count each retry in both rolling windows.
+                await connection.execute("""
+                    INSERT INTO substack_discussions (fingerprint, operation, state)
+                    VALUES ($1 || ':' || gen_random_uuid()::text, 'NoteReplyRetry', 'recorded')
+                """, fingerprint)
                 await connection.execute(
                     "UPDATE substack_discussions SET state='pending' WHERE fingerprint=$1",
                     fingerprint,
@@ -459,6 +465,9 @@ class SubstackChat:
             outcome, remote_id = await send_discussion(client, configuration, action)
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             outcome, remote_id = "uncertain", None
+        # Keep the reservation pending until the browser has also finished.
+        if outcome == "rejected":
+            return await self._browser_comment(fingerprint, parent_id, text, reply, url)
         await pool.execute("""
             UPDATE substack_discussions SET state=$2, remote_id=$3 WHERE fingerprint=$1
         """, fingerprint, outcome, remote_id)
@@ -467,8 +476,6 @@ class SubstackChat:
             return f"{kind} en la Note {url}."
         if outcome == "rate_limited":
             return "Substack limitó la frecuencia de comentarios."
-        if outcome == "rejected":
-            return await self._browser_comment(fingerprint, parent_id, text, reply, url)
         return "La publicación no quedó confirmada. Revisa el hilo antes de continuar."
 
     async def _browser_comment(
@@ -480,13 +487,15 @@ class SubstackChat:
         except (OSError, TimeoutError):
             browser = "uncertain"
         pool = self.workshop.pool
-        if browser == "sent" and pool is not None:
+        if pool is not None:
+            state = browser if browser in {"sent", "uncertain"} else "rejected"
             await pool.execute(
                 """
                 UPDATE substack_discussions SET state=$2, remote_id=$3 WHERE fingerprint=$1
                 """,
-                fingerprint, "sent", None,
+                fingerprint, state, None,
             )
+        if browser == "sent":
             kind = "Respuesta publicada" if reply else "Comentario publicado"
             return f"{kind} en la Note {url}."
         if browser == "needs_login":

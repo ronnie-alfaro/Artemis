@@ -338,6 +338,9 @@ class _Connection:
         return _Context(None)
 
     async def execute(self, sql: str, *args: object) -> None:
+        if "NoteReplyRetry" in sql:
+            self.store["retry_recorded"] = True
+            return
         if "INSERT" in sql:
             self.store["fingerprint"] = args[0]
             self.store["state"] = "pending"
@@ -495,6 +498,77 @@ async def test_a_rejected_comment_can_be_retried_in_the_browser(monkeypatch) -> 
         first = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
         second = await chat._discuss(client, 55, "Gracias.", reply=True, url=NOTE)
     assert "noVNC" in first
+    assert pool.store["retry_recorded"]
     assert second == f"Respuesta publicada en la Note {NOTE}."
     assert browser.await_args_list[0].args[0] == "https://substack.com/note/c-55"
     assert pool.store["state"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_browser_uncertainty_blocks_concurrent_and_later_retries(monkeypatch):
+    from app.application import substack_chat
+
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    workshop = LiteraryWorkshop()
+    pool = _Pool()
+    workshop.pool = pool  # type: ignore[assignment]
+    chat = SubstackChat(workshop, AsyncMock(return_value=True))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_profile_or_reject)) as client:
+        async def discuss():
+            return await chat._discuss(client, 55, "Gracias.", reply=False, url=NOTE)
+
+        async def timeout(*_args):
+            assert pool.store["state"] == "pending"
+            assert "ya se registró" in await discuss()
+            raise TimeoutError
+
+        monkeypatch.setattr(substack_chat, "publish_note_comment", timeout)
+        assert "no quedó confirmada" in await discuss()
+        assert pool.store["state"] == "uncertain"
+        assert "ya se registró" in await discuss()
+
+
+@pytest.mark.asyncio
+async def test_retry_windows_in_postgres(monkeypatch):
+    import os
+
+    import asyncpg
+
+    from app.application import substack_chat
+
+    dsn = os.getenv("ARTEMIS_BRIDGE_TEST_DSN")
+    if not dsn:
+        pytest.skip("requires test PostgreSQL")
+    monkeypatch.setattr(
+        substack_chat, "protected_service_secret", lambda _: '["yosoyartemisa","s%3Atest"]',
+    )
+    browser = AsyncMock(return_value="needs_login")
+    monkeypatch.setattr(substack_chat, "publish_note_comment", browser)
+    async with asyncpg.create_pool(
+        dsn, min_size=1, max_size=1, server_settings={"search_path": "pg_temp"},
+    ) as pool:
+        await pool.execute("""
+            CREATE TEMP TABLE substack_discussions (
+                fingerprint text PRIMARY KEY, operation text, state text, remote_id bigint,
+                created_at timestamptz DEFAULT now()
+            )
+        """)
+        workshop = LiteraryWorkshop()
+        workshop.pool = pool
+        chat = SubstackChat(workshop, AsyncMock(return_value=True))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_profile_or_reject)) as client:
+            async def discuss():
+                return await chat._discuss(client, 55, "Gracias.", reply=False, url=NOTE)
+
+            assert "noVNC" in await discuss()
+            await pool.execute("UPDATE substack_discussions SET created_at=now()-interval '2 days'")
+            for _ in range(5):
+                assert "noVNC" in await discuss()
+                assert "límite" in await discuss()
+                await pool.execute("""
+                    UPDATE substack_discussions SET created_at=created_at-interval '2 minutes'
+                """)
+            assert "límite" in await discuss()
+            assert browser.await_count == 6
