@@ -1,6 +1,6 @@
 # Artemis
 
-![Artemis combina dos habilidades en una tarea; ilustración en pixel art de estilo NES](docs/images/artemis-skills-nes.png)
+![Artemis combina dos habilidades en una tarea; ilustración en pixel art de estilo NES](docs/images/snes.png)
 
 Artemis es una plataforma autohospedada para operar un agente personal desde
 WhatsApp, Telegram y una consola web. Un proceso FastAPI conserva la autoridad:
