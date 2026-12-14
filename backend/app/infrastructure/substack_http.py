@@ -12,7 +12,7 @@ from app.domain.tool_calling import Arguments
 
 logger = logging.getLogger(__name__)
 
-SESSION_SECRET = "ARTEMIS_SUBSTACK_SESSION"
+SESSION_KEY = "ARTEMIS_SUBSTACK_SESSION"
 PROFILE_URL = "https://substack.com/api/v1/user/profile/self"
 ConnectionState = Literal[
     "verified", "wrong_account", "rejected", "rate_limited", "unavailable", "invalid",

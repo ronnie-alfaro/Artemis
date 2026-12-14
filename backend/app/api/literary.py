@@ -9,7 +9,7 @@ from app.application.substack import submit_discussion
 from app.infrastructure.buffer_http import BUFFER_API_KEY, verify_buffer_channel
 from app.infrastructure.service_secrets import protected_service_secret, service_secret
 from app.infrastructure.substack_http import (
-    SESSION_SECRET,
+    SESSION_KEY,
     ArticleComment,
     CommentReply,
     Discussion,
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/v1/substack")
 async def status(request: Request) -> dict[str, object]:
     workshop: LiteraryWorkshop = request.app.state.literary_workshop
     return {
-        "connection": "configured" if protected_service_secret(SESSION_SECRET) else "unconfigured",
+        "connection": "configured" if protected_service_secret(SESSION_KEY) else "unconfigured",
         "workshop_available": workshop.pool is not None,
         "projects": await workshop.query() if workshop.pool is not None else [],
     }
@@ -57,7 +57,7 @@ def require_admin(request: Request) -> None:
 @router.post("/verify")
 async def verify(request: Request) -> dict[str, str | None]:
     require_admin(request)
-    session = protected_service_secret(SESSION_SECRET)
+    session = protected_service_secret(SESSION_KEY)
     if not session:
         return {"state": "unconfigured", "handle": None}
     async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
@@ -70,7 +70,7 @@ async def submit(request: Request, action: Discussion) -> dict[str, object]:
     workshop: LiteraryWorkshop = request.app.state.literary_workshop
     if workshop.pool is None:
         raise HTTPException(503, "No se puede registrar la operación en PostgreSQL.")
-    return await submit_discussion(workshop.pool, protected_service_secret(SESSION_SECRET), action)
+    return await submit_discussion(workshop.pool, protected_service_secret(SESSION_KEY), action)
 
 
 @router.post("/comments")

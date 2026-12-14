@@ -19,7 +19,7 @@ from app.infrastructure.browser_act import publish_note_comment
 from app.infrastructure.buffer_http import BUFFER_API_KEY, publish_buffer_note
 from app.infrastructure.service_secrets import protected_service_secret
 from app.infrastructure.substack_http import (
-    SESSION_SECRET,
+    SESSION_KEY,
     NoteReply,
     _credentials,
     _headers,
@@ -248,7 +248,7 @@ class SubstackChat:
         return (
             channel == "whatsapp" and self.workshop.pool is not None
             and bool(protected_service_secret(BUFFER_API_KEY)
-                     or protected_service_secret(SESSION_SECRET))
+                     or protected_service_secret(SESSION_KEY))
             and await self.authorized(channel, bot, conversation)
         )
 
@@ -370,7 +370,7 @@ class SubstackChat:
     async def _comments(
         self, client: httpx.AsyncClient, note_id: str,
     ) -> tuple[list[dict[str, object]], str | None]:
-        configuration = protected_service_secret(SESSION_SECRET)
+        configuration = protected_service_secret(SESSION_KEY)
         credentials = _credentials(configuration) if configuration else None
         headers = _headers(credentials[1]) if credentials else None
         try:
@@ -413,7 +413,7 @@ class SubstackChat:
     async def _discuss(
         self, client: httpx.AsyncClient, parent_id: int, text: str, *, reply: bool, url: str,
     ) -> str:
-        configuration = protected_service_secret(SESSION_SECRET)
+        configuration = protected_service_secret(SESSION_KEY)
         credentials = _credentials(configuration)
         if not credentials:
             return "Falta configurar la sesión de Substack para comentar."
@@ -585,7 +585,7 @@ class SubstackChat:
         ), handle
 
     async def _like(self, client: httpx.AsyncClient, target: Target) -> str:
-        configuration = protected_service_secret(SESSION_SECRET)
+        configuration = protected_service_secret(SESSION_KEY)
         credentials = _credentials(configuration)
         if not credentials:
             return "Falta configurar la sesión de Substack para dar Me gusta."

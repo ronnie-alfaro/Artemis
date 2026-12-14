@@ -5,7 +5,7 @@ from app.application.substack import submit_discussion
 from app.domain.models import RiskLevel, Tool, ToolInvocation, ToolResult
 from app.infrastructure.service_secrets import protected_service_secret
 from app.infrastructure.substack_http import (
-    SESSION_SECRET,
+    SESSION_KEY,
     ArticleComment,
     CommentReply,
     Discussion,
@@ -40,7 +40,7 @@ class DiscussionTool:
             raise RuntimeError("No se puede registrar la operación en PostgreSQL.")
         action = self.model.model_validate(invocation.input)
         result = await submit_discussion(
-            self.workshop.pool, protected_service_secret(SESSION_SECRET), action,
+            self.workshop.pool, protected_service_secret(SESSION_KEY), action,
             require_live_verification=True,
         )
         if result["state"] != "sent":

@@ -167,7 +167,7 @@ from app.infrastructure.service_secrets import (
 )
 from app.infrastructure.skill_presentations import PostgresSkillPresentationStore
 from app.infrastructure.skill_sessions import PostgresSkillSessionStore
-from app.infrastructure.substack_http import SESSION_SECRET
+from app.infrastructure.substack_http import SESSION_KEY
 from app.infrastructure.telegram_http import HttpTelegramClient
 from app.infrastructure.tmdb import TmdbClient
 from app.infrastructure.usenet_config import PostgresUsenetConfigurationStore
@@ -1086,7 +1086,7 @@ def create_app() -> FastAPI:
 
     def editorial_skill_enabled() -> bool:
         return bool(
-            protected_service_secret(BUFFER_API_KEY) or protected_service_secret(SESSION_SECRET)
+            protected_service_secret(BUFFER_API_KEY) or protected_service_secret(SESSION_KEY)
         )
 
     def with_editorial(capabilities: list[str]) -> list[str]:
