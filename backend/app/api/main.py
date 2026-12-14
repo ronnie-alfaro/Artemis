@@ -61,6 +61,7 @@ from app.api.skills import install_skill_routes
 from app.api.speech import router as speech_router
 from app.api.usenet import install_usenet_routes
 from app.api.webhooks import install_webhook_routes, is_webhook_ingest
+from app.application.action_policy import ActionPolicy
 from app.application.agent_channels import AgentChannels
 from app.application.antigravity import AntigravityDeliveryWorker, AntigravityQueue
 from app.application.approvals import ApprovalStore
@@ -205,7 +206,7 @@ def build_orchestrator(
 ) -> Orchestrator:
     approvals = ApprovalStore()
     memory = MemoryManager()
-    tools = ToolRegistry(approvals)
+    tools = ToolRegistry(approvals, policy=ActionPolicy(memory))
     for action in ("search", "remember", "update", "forget"):
         tools.register(MemoryTool(memory, action))
     agents = AgentRegistry()
@@ -356,6 +357,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(ActionPolicy(MemoryManager()).initialize)
         seerr_store: PostgresSeerrConfigurationStore | None = None
         karakeep_store: PostgresKarakeepConfigurationStore | None = None
         usenet_store: PostgresUsenetConfigurationStore | None = None

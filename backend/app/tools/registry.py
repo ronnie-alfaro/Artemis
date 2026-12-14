@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 # ruff: noqa: E501
+import asyncio
 from typing import Protocol
 
+from app.application.action_policy import ActionPolicy
 from app.application.approvals import ApprovalStore
 from app.domain.models import ApprovalStatus, RiskLevel, Tool, ToolInvocation, ToolResult
 
@@ -18,7 +20,9 @@ class ApprovalRequired(PermissionError):
 
 
 class ToolRegistry:
-    def __init__(self, approvals: ApprovalStore | None = None) -> None:
+    def __init__(self, approvals: ApprovalStore | None = None,
+                 policy: ActionPolicy | None = None) -> None:
+        self._policy = policy
         self._tools: dict[str, ToolRunner] = {}
         self._authorized_agents: dict[str, set[str]] = {}
         self._approvals = approvals
@@ -42,6 +46,8 @@ class ToolRegistry:
         return not allowed or agent_name in allowed
 
     async def invoke(self, invocation: ToolInvocation) -> ToolResult:
+        if self._policy is not None:
+            await asyncio.to_thread(self._policy.evaluate, invocation)
         tool = self._tools[invocation.tool_name]
         if invocation.risk_level is RiskLevel.READ and tool.definition.risk_level is not RiskLevel.READ:
             raise PermissionError("A read-only invocation cannot execute a mutating tool")
