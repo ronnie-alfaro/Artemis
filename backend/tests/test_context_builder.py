@@ -86,17 +86,21 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     source = ContextSource(store, None)
     monkeypatch.setattr(source, "memories", AsyncMock(return_value=[]))
     skills = [
-        {"capability": name} for name in ("karakeep.bookmarks", "tmdb.catalog", "curiosity.api")
+        {"capability": name} for name in (
+            "substack.editorial", "github.repositories", "memory.records",
+        )
     ]
     context = {
         "persona": "Texto completo", "persona_core": "Core", "greeting": "",
-        "message": "Busca en Karakeep",
+        "message": "¿Y ahora?",
         "image_context": "", "skills": skills, "observations": [], "actions_remaining": 4,
         "assigned_skills": [*(skill["capability"] for skill in skills), "codex.assistant"],
     }
     payload, _, _ = await source.prepare(
         {"bot": "primary", "channel": "whatsapp"}, context, "Instructions",
-        {"codex": merge_settings({"dynamic_tools": True, "adaptive_calibration": False})},
+        {"codex": merge_settings({
+            "dynamic_tools": True, "max_tools": 1, "adaptive_calibration": False,
+        })},
         persist=False,
     )
 
@@ -104,6 +108,7 @@ async def test_context_preserves_full_skill_inventory_even_with_dynamic_selectio
     assert payload["core"] == "Core"
     assert payload["extended"] == "Texto completo"
     assert payload["skills"] == skills
+    assert payload["required_tools"] == [skill["capability"] for skill in skills]
     assert all(skill["capability"] in payload["instructions"] for skill in skills)
     assert "codex.assistant" in payload["instructions"]
     defaults = merge_settings()
@@ -136,6 +141,9 @@ async def test_chart_followup_keeps_the_chart_contract(monkeypatch):
     payload, _, _ = await source.prepare(scope, context, "Reglas", providers, persist=False)
     assert payload["required_tools"] == [CHART_CAPABILITY]
     context["message"] = "Busca Matrix"
+    payload, _, _ = await source.prepare(scope, context, "Reglas", providers, persist=False)
+    assert payload["required_tools"] == [CHART_CAPABILITY]
+    context["actions_remaining"] = 0
     payload, _, _ = await source.prepare(scope, context, "Reglas", providers, persist=False)
     assert payload["required_tools"] == []
 

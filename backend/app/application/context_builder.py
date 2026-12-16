@@ -7,10 +7,8 @@ from hashlib import sha256
 from time import time
 from typing import Any
 
-from app.application.substack_chat import SUBSTACK_CAPABILITY, editorial_notice
-from app.domain.chart_reply import CHART_CAPABILITY, chart_requested
+from app.application.substack_chat import editorial_notice
 from app.domain.context_builder import ContextInput, ContextSettings
-from app.domain.skills import BROWSER_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.context_store import ContextStore
 from app.infrastructure.memory_manager import MemoryManager
@@ -137,20 +135,12 @@ class ContextSource:
         )
         if notice := editorial_notice(context["skills"]):
             instructions += " " + notice
-        chart_needed = (
-            row["channel"] == "whatsapp"
-            and any(skill["capability"] == CHART_CAPABILITY for skill in context["skills"])
-            and chart_requested(context["message"], history)
+        # Only the live, filtered catalog can supply contracts. The inventory may
+        # also include skills suspended after an external read.
+        required_tools = (
+            [skill["capability"] for skill in context["skills"]]
+            if context["actions_remaining"] > 0 else []
         )
-        required_tools = [CHART_CAPABILITY] if chart_needed else []
-        if any(
-            skill["capability"] == SUBSTACK_CAPABILITY for skill in context["skills"]
-        ):
-            required_tools.append(SUBSTACK_CAPABILITY)
-        if "https://" in context["message"] and any(
-            skill["capability"] == BROWSER_CAPABILITY for skill in context["skills"]
-        ):
-            required_tools.append(BROWSER_CAPABILITY)
         data = ContextInput(
             core=core, extended=extended, instructions=instructions, history=history,
             greeting=context["greeting"], message=context["message"],
