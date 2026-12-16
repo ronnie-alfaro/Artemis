@@ -41,3 +41,17 @@ Fuera de Docker: `ARTEMIS_MEMORY_DIR`, `ARTEMIS_EMBEDDING_MODEL_PATH` y
 Sin ruta local, la primera operación descarga el modelo; las importaciones e
 inicialización son diferidas y no bloquean el arranque de la API.
 Los datos se almacenan en claro: aplicar los permisos y copias del host.
+
+Propuesta pendiente para el modelo mini
+---------------------------------------
+
+Cuando se evalúe el modelo mini previsto para otra tarea de Artemis, probar
+si también puede resumir periódicamente cada conversación y extraer decisiones,
+preferencias y avances para la memoria episódica. Mantener el aislamiento por
+cuenta, canal y chat, respetar las solicitudes de privacidad y verificar cada
+dato contra el mensaje original antes de guardarlo.
+
+Evaluar por separado la recuperación en español con consultas parafraseadas.
+Si el modelo mini admite embeddings multilingües, comparar su precisión, latencia
+y consumo de memoria con MiniLM en una colección de prueba antes de decidir
+si conviene reutilizarlo para la búsqueda vectorial.
