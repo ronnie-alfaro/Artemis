@@ -11,7 +11,22 @@ Las herramientas registradas son `memory.search`, `memory.remember` y
 para borrar se usa `id`. La búsqueda acepta `limit` entre 1 y 50 y devuelve
 ID, texto y distancia coseno (menor es más similar). Las escrituras y borrados
 requieren aprobación mediante el registro de herramientas existente.
-No se guardan conversaciones automáticamente ni se añade enrutamiento de chat.
+La conversación tiene además una ruta de selección automática. Con
+`memory.records` asignada, Artemis detecta en español preferencias, proyectos,
+metas, decisiones y avances. Selecciona hasta cinco fragmentos por mensaje.
+En WhatsApp y Telegram el modelo también puede proponer una cita literal
+del usuario. Los comandos explícitos de memoria tienen su propio flujo.
+Evita incluir datos sensibles. Los filtros automáticos son parciales.
+Para excluir un mensaje de la selección automática indica «no guardes esto».
+
+En la web se usa el permiso de memoria del agente principal y la configuración
+de recuperación semántica del proveedor que respondió. Cada cuenta y cada
+conversación tienen su propio ámbito. El historial del chat sigue en PostgreSQL.
+La cola de recuerdos se revisa cada cinco segundos y escribe en la colección
+`artemis_selected_memories` de Chroma. El perfil se recupera por ámbito y
+los demás recuerdos por similitud, con prioridad por importancia y antigüedad.
+El administrador puede consultar los registros en Cerebro. La selección se
+aplica a mensajes nuevos y no reprocesa el historial.
 
 Docker monta `memory-data` en `/data/memory`, escribible por UID 10001 incluso
 con el sistema raíz de solo lectura. No eliminar ese volumen para conservar

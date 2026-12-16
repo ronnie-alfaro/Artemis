@@ -166,3 +166,92 @@ async def test_bridge_routes_agent_proposal_to_memory_without_manual_approval(tm
     assert store.checkpoint.await_count == 2
     assert quote in memory.recent_memories()[0]["text"]
     handler.assert_not_awaited()
+
+
+@pytest.mark.parametrize("channel", ["whatsapp", "telegram", "web"])
+def test_conversation_facts_are_selective_and_idempotent(tmp_path, channel):
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    memory = MemoryManager(str(tmp_path), encoder=Encoder())
+    recorder = InteractionMemory(memory)
+    turn = message(
+        "Hola, Artemis. ¿Cómo estás? Por cierto, mi proyecto se llama Atlas. "
+        "Decidimos usar PostgreSQL. Estoy aprendiendo piano y me gustan los gatos. "
+        "Ya terminamos la migración."
+    )
+    turn.channel.name = channel
+    turn.channel.allowed_capabilities = [MEMORY_CAPABILITY]
+    recorder.enqueue(turn)
+    recorder.flush()
+    recorder.enqueue(turn.model_copy(update={
+        "id": uuid4(), "content": "DECIDIMOS usar PostgreSQL",
+    }))
+    recorder.flush()
+    notes = memory.recent_memories()
+    assert len(notes) == 5
+    assert all(item["metadata"]["origin"] == "automatic" for item in notes)
+    for word in ("Atlas", "PostgreSQL", "piano", "gatos", "migración"):
+        assert any(word in item["text"] for item in notes)
+
+
+@pytest.mark.parametrize("content", [
+    "Estoy trabajando en Atlas. No guardes esto.",
+    "Mi proyecto se llama Privado, no quiero que lo recuerdes.",
+    "Estoy aprendiendo Python solo hoy.",
+    "Decidimos usar la contraseña de prueba.",
+    "Mi proyecto usa https://example.com",
+    "Me interesa el tema, mi correo es a@example.com.",
+    "¿Decidimos usar PostgreSQL?",
+    "Quiero que borres todas las notas.",
+])
+def test_skip_private_transient_or_non_declarative_messages(content):
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    turn = message(content)
+    turn.channel.allowed_capabilities = [MEMORY_CAPABILITY]
+    assert not InteractionMemory.selected(turn)
+
+
+@pytest.mark.asyncio
+async def test_web_memory_follows_permissions_and_stays_in_one_chat(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.application.rust_bridge import Decision, Outcome, RustBridge
+    from app.domain.context_builder import ContextSettings
+    from app.domain.skills import MEMORY_CAPABILITY
+
+    memory = MemoryManager(str(tmp_path), encoder=Encoder())
+    options = ContextSettings()
+    context = SimpleNamespace(effective=AsyncMock(return_value={"codex": options}))
+    store = SimpleNamespace(context=context, providers=AsyncMock(return_value=["codex"]),
+                            history=AsyncMock(return_value=[]), finish=AsyncMock())
+    runtime = SimpleNamespace(capabilities=AsyncMock(return_value=[]))
+    bridge = RustBridge(
+        store, "http://test", {"whatsapp": SimpleNamespace(runtime=runtime)}, AsyncMock(), list,
+        interaction_memory=InteractionMemory(memory),
+    )
+    assert bridge.context_source.memory is memory
+    monkeypatch.setattr(bridge, "_context_decision", AsyncMock(return_value=Outcome(
+        provider="codex", decision=Decision(capability="", command="", reply="Bien."),
+    )))
+    turn = message("Mi proyecto se llama Atlas.")
+    row = {"id": turn.id, "conversation": turn.conversation_id, "bot": "alice",
+           "channel": "web", "created_at": turn.received_at, "provider": None}
+    payload = {"text": turn.content, "persona": "", "skills": [], "greeting": "",
+               "image_context": "", "approval_ids": []}
+    try:
+        await bridge._model(row, payload, [])
+        runtime.capabilities.return_value = [MEMORY_CAPABILITY]
+        options.semantic_memory = False
+        await bridge._model(row, payload, [])
+        bridge.interaction_memory.flush()
+        assert not memory.recent_memories()
+        options.semantic_memory = True
+        await bridge._model(row, payload, [])
+        bridge.interaction_memory.flush()
+        notes = await bridge.context_source.memories(row, "¿Atlas?", options)
+        assert len(notes) == 1 and "Atlas" in notes[0]
+        for changed in ({"bot": "bob"}, {"conversation": uuid4()}, {"channel": "whatsapp"}):
+            assert not await bridge.context_source.memories({**row, **changed}, "¿Atlas?", options)
+    finally:
+        await bridge.client.aclose()

@@ -43,7 +43,44 @@ _STYLE = re.compile(
     re.I,
 )
 _ADDRESS = re.compile(r"^no (?:me gusta que )?(?:me )?(?:digas|llames|llamés)\s+\S", re.I)
-_PREFERENCE = re.compile(r"^(?:siempre )?(?:prefiero|me gusta|no me gusta)\b", re.I)
+_PREFERENCE = re.compile(
+    r"^(?:siempre )?(?:prefiero|(?:no )?me (?:gustan?|encantan?|interesan?)|"
+    r"mi (?:\w+ ){1,3}favorit[oa] es|suelo usar|uso habitualmente)\b", re.I,
+)
+_FACT = re.compile(
+    r"^(?:yo |nosotros )?(?:trabajo (?:en|como|con)|me dedico a|estudio|"
+    r"estoy (?:aprendiendo|estudiando|desarrollando|construyendo|trabajando en)|"
+    r"estamos (?:desarrollando|construyendo|trabajando en)|"
+    r"tengo (?:un proyecto|una empresa|un blog|un perro|un gato)|"
+    r"nuestra herramienta favorita es|"
+    r"mi (?:proyecto|empresa|negocio|equipo|canal|blog|aplicación|app|mascota|gato|perro) "
+    r"(?:se llama|es|usa|utiliza|consiste en)|"
+    r"(?:mi|nuestro) (?:objetivo|plan|propósito) es|mi meta es|"
+    r"quiero (?:aprender|desarrollar|construir|crear|mejorar)|"
+    r"he decidido|decidí|decidimos|acordamos|quedamos en|elegimos|"
+    r"(?:ya )?(?:terminé|terminamos|completé|completamos|migramos a|implementamos)|"
+    r"(?:en|para) (?:mi |nuestro |el )?[^,.!?]{2,60} (?:usamos|uso|elegimos|decidimos))"
+    r"\s+\S", re.I,
+)
+_PRIVATE = re.compile(
+    r"\b(?:no (?:lo |la |me )?(?:guardes|recuerdes|memorices|registres)|"
+    r"no quiero que (?:lo |la )?(?:guardes|recuerdes|memorices)|"
+    r"no (?:almacenes|anotes)|fuera de registro|entre nosotros|confidencial|"
+    r"contraseñas?|claves?|password|"
+    r"secreto|tokens?|api[ _-]?key|pin|tarjeta|cuenta bancaria|iban|pasaporte|"
+    r"cédula|domicilio|dirección|diagnóstico|medicación|salario)\b|"
+    r"@|(?:\d[ .()+-]*){7}|\x60\x60\x60", re.I,
+)
+_TRANSIENT = re.compile(
+    r"\b(?:por ahora|esta vez|en este momento|"
+    r"temporalmente|para esta respuesta|si pudiera|tal vez|quizás?|ahora mismo|hoy|mañana)\b", re.I,
+)
+
+
+def _private(content: str) -> bool:
+    return bool(_PRIVATE.search(content)) or "://" in content or redact(content) != content
+
+
 _FEEDBACK = re.compile(
     r"^(?:(?:me (?:gustó|encantó)|genial|perfecto) (?:cómo|que|lo de)|"
     r"así(?:,|\s)|(?:buen trabajo|bien hecho)[,:])", re.I,
@@ -78,6 +115,8 @@ class InteractionMemory:
              if item.result and "learned_integration" in item.result.metadata),
             None,
         )
+        if message.channel.name == "web" and (not self.enabled_for(message) or _private(content)):
+            return False
         if explicit:
             detail = re.sub(r"^que\s+", "", explicit[1].strip(), flags=re.I).strip()
             if not detail:
@@ -88,7 +127,7 @@ class InteractionMemory:
         elif integration:
             kind = "learning"
             note = f"Aprendí a consultar la integración {integration} con Curiosidad."
-        elif learned:
+        elif learned and not _private(content):
             kind = "learning"
             note = f"Aprendí a {learned[1]}" if learned[1] else f"Ahora cuento con {learned[2]}"
         else:
@@ -101,20 +140,30 @@ class InteractionMemory:
     @staticmethod
     def enabled_for(message: IncomingMessage) -> bool:
         channel = message.channel
-        return (channel.name in {"whatsapp", "telegram"} and bool(channel.agent_name)
+        return (channel.name in {"whatsapp", "telegram", "web"} and bool(channel.agent_name)
                 and MEMORY_CAPABILITY in channel.allowed_capabilities
                 and not message.required_capabilities and not message.ephemeral_image_context)
 
     @classmethod
     def selected(cls, message: IncomingMessage) -> list[tuple[str, str, str]]:
-        if not cls.enabled_for(message):
+        if not cls.enabled_for(message) or _private(message.content):
             return []
         items = []
         # Split sentences and coordinated preferences while keeping the user's own wording.
-        parts = re.split(r"(?<=[.!;])\s+|\s+y\s+(?=(?:no |prefiero |mejor dime ))",
-                         message.content.strip(), flags=re.I)
-        for detail in parts[:5]:
-            if not 3 <= len(detail) <= 300 or "?" in detail or redact(detail) != detail:
+        parts = re.split(
+            r"(?<=[.!?;])\s+|\n+|(?:,\s*| y +)(?=(?:no me |prefiero |mejor dime |"
+            r"me gusta|me encanta|mi proyecto |estoy |trabajo |decidimos ))",
+            message.content.strip(), flags=re.I,
+        )
+        for part in parts:
+            if len(items) >= 5:
+                break
+            detail = re.sub(
+                r"^(?:(?:hola|oye|artemis|por cierto|además|te cuento que|para que sepas)"
+                r"[, :]+)+", "", part.strip(), flags=re.I,
+            )
+            if (not 3 <= len(detail) <= 300 or "?" in detail or "¿" in detail
+                    or _TRANSIENT.search(detail) or len(detail.split()) < 2):
                 continue
             name = _NAME.match(detail)
             if name and (len(value := name["name"]) <= 64
@@ -128,6 +177,8 @@ class InteractionMemory:
                               "style"))
             elif _PREFERENCE.match(detail):
                 items.append(("preference", f"Preferencia del usuario: «{detail}»", ""))
+            elif len(detail) >= 12 and _FACT.match(detail):
+                items.append(("learning", f"El usuario comentó: «{detail}»", ""))
             elif _FEEDBACK.match(detail) and _FEEDBACK_RESULT.search(detail):
                 items.append(("feedback", f"Comentarios sobre mi respuesta: «{detail}»", ""))
         return items
@@ -135,7 +186,8 @@ class InteractionMemory:
     def propose(self, message: IncomingMessage, quote: str) -> bool:
         quote = quote.strip()
         if (not self.enabled_for(message) or not 12 <= len(quote) <= 300
-                or quote not in message.content or redact(quote) != quote or "?" in quote
+                or quote not in message.content or _private(message.content)
+                or "?" in quote or "¿" in quote or _TRANSIENT.search(quote)
                 or self.is_explicit(message)
                 or self.selected(message.model_copy(update={"content": quote}))):
             return False
@@ -145,10 +197,13 @@ class InteractionMemory:
                slot: str = "", automatic: bool = False) -> bool:
         if redact(note) != note:
             return False
+        agent = message.channel.agent_name or "primary"
         scope = f"{message.channel.name}:{message.conversation_id}"
         identity = f"{scope}:{message.id}"
         if automatic:
-            identity = f"{scope}:{kind}:{' '.join(note.casefold().split())}"
+            normalized = " ".join(note.casefold().split())
+            normalized = re.sub(r"[.!]+(?=»$)", "", normalized)
+            identity = f"{scope}:{kind}:{normalized}"
             if slot:
                 identity = f"{scope}:{slot}:{message.id}"
         event_id = str(uuid5(NAMESPACE_URL, identity))
@@ -161,11 +216,13 @@ class InteractionMemory:
         if slot:
             metadata["profile_slot"] = slot
         payload = {
-            "agent": message.channel.agent_name or "primary", "event_id": event_id,
+            "agent": agent, "event_id": event_id,
             "text": note[:16000], "metadata": metadata,
         }
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        target = self.directory / f"{event_id}.json"
+        # The same conversation UUID can be supplied by two different web accounts.
+        filename = uuid5(NAMESPACE_URL, f"{agent}:{event_id}")
+        target = self.directory / f"{filename}.json"
         with NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=self.directory, suffix=".tmp", delete=False,
         ) as temporary:

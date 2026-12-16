@@ -67,7 +67,9 @@ class ContextSource:
         except Exception:
             profile = []
         notes = [redact(note) for note in profile[:settings.max_memories]]
-        if len(text.strip()) < 8 or len(notes) >= settings.max_memories:
+        topic = text.strip(" ¿?¡!.…").casefold()
+        if (len(topic) < 3 or topic in {"hola", "gracias", "vale", "bien", "perfecto", "listo"}
+                or len(notes) >= settings.max_memories):
             return notes
         try:
             matches = await asyncio.wait_for(asyncio.to_thread(
@@ -83,7 +85,9 @@ class ContextSource:
             if policy.recovery != "always" and similarity < settings.memory_threshold:
                 continue
             try:
-                created = datetime.fromisoformat(item["created_at"]).timestamp()
+                stamp = item["created_at"]
+                created = (float(stamp) if isinstance(stamp, (float, int))
+                           else datetime.fromisoformat(stamp).timestamp())
             except (ValueError, TypeError, KeyError):
                 created = 0
             recency = 1 / (1 + max(0, time() - created) / 86400 / 30)

@@ -583,6 +583,7 @@ def create_app() -> FastAPI:
                 orchestrator.approvals.pending_for_conversation,  # type: ignore[attr-defined]
                 allowed_urls=allowed_bridge_urls, initially_enabled=bool(bridge_url),
                 runtime_for=agent_channels.runtime,
+                interaction_memory=orchestrator.interaction_memory,
             )
             conversation_agent.bridge_enabled = bridge.enabled
             bridge.substack_chat = substack_chat

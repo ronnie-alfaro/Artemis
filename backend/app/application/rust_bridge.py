@@ -86,9 +86,11 @@ INSTRUCTIONS = (
     "No uses herramientas locales ni inventes resultados. "
     "Traduce una confirmación solo si el usuario la escribió en este mensaje. "
     "Usa el nombre y el trato que ya conoces. "
-    "Si memory.records está, puedes guardar una sola vez un hecho duradero que el usuario "
-    "afirmó ahora (decisión, preferencia estable o elogio concreto) con el comando "
-    "«recordar automáticamente » y una cita breve. "
+    "Si memory.records está y el usuario revela un dato duradero sobre su trabajo, hábitos, "
+    "proyectos, decisiones o preferencias, conserva el dato más útil para futuras conversaciones "
+    "con «recordar automáticamente » y una cita textual breve de este mensaje, una sola vez. "
+    "Si ya consta en los recuerdos o el usuario pide privacidad, omite el guardado. "
+    "La selección automática es interna. No anuncies que guardaste algo sin confirmación. "
     "No guardes secretos, datos sensibles, preguntas, órdenes, inferencias ni detalles "
     "pasajeros; presentaciones, trato y elogios comunes ya se registran solos. "
     "Después continúa con la respuesta. "
@@ -137,6 +139,7 @@ class RustBridge:
         handle: Callable[[IncomingMessage], Awaitable[ChatResponse]],
         pending_approvals: Callable[..., list[Any]],
         *,
+        interaction_memory: InteractionMemory | None = None,
         allowed_urls: tuple[str, ...] = (),
         initially_enabled: bool = False,
         runtime_for: Callable[[str, str | None], WhatsAppAgentRuntime | None] | None = None,
@@ -155,11 +158,12 @@ class RustBridge:
         self.pending_approvals = pending_approvals
         self.context_token = service_secret("ARTEMIS_CONTEXT_TOKEN")
         context_store = getattr(store, "context", None)
+        self.interaction_memory = interaction_memory
+        if context_store is not None and self.interaction_memory is None:
+            self.interaction_memory = InteractionMemory(MemoryManager())
         self.context_source = (
-            ContextSource(context_store, MemoryManager()) if context_store is not None else None
-        )
-        self.interaction_memory = (
-            InteractionMemory(self.context_source.memory) if self.context_source else None
+            ContextSource(context_store, self.interaction_memory.memory)
+            if context_store is not None and self.interaction_memory else None
         )
         self.tasks: list[asyncio.Task[None]] = []
 
@@ -303,6 +307,7 @@ class RustBridge:
             "actions_remaining": actions_remaining,
         }
         outcome = Outcome()
+        settings: dict[str, ContextSettings] = {}
         store = self.context_source.store if self.context_source else None
         if store and order:
             try:
@@ -318,6 +323,8 @@ class RustBridge:
                 row, "skill", decision=decision.model_dump(), provider=provider,
             )
         elif decision:
+            if row["channel"] == "web" and provider and provider in settings:
+                await self._remember_web(row, payload, settings[provider])
             reply, mode = voice_reply(decision.reply)
             await self.store.finish(
                 row, reply, provider,
@@ -558,6 +565,30 @@ class RustBridge:
             return
         observations.append({"capability": capability, "result": result[:12000]})
         await self.store.checkpoint(row, "model", observations=observations)
+
+    async def _remember_web(
+        self, row: asyncpg.Record, payload: TurnPayload, settings: ContextSettings,
+    ) -> None:
+        # Web uses the primary persona, but never dispatches its WhatsApp tools.
+        controller = self.controllers.get("whatsapp")
+        primary = controller.runtime if controller else None
+        policy = settings.components["memory"]
+        if (not primary or not self.interaction_memory or payload["image_context"]
+                or not settings.enabled or not settings.semantic_memory or not settings.max_memories
+                or not policy.enabled or policy.recovery == "never"):
+            return
+        try:
+            if MEMORY_CAPABILITY not in await primary.capabilities():
+                return
+            message = IncomingMessage(
+                id=row["id"], conversation_id=row["conversation"], content=payload["text"],
+                received_at=row["created_at"],
+                channel=Channel(name="web", agent_name=row["bot"],
+                                allowed_capabilities=[MEMORY_CAPABILITY]),
+            )
+            await asyncio.to_thread(self.interaction_memory.enqueue, message)
+        except (OSError, asyncpg.PostgresError, ValidationError):
+            logger.warning("No se pudo encolar el recuerdo web")
 
     async def _record_memory(
         self, row: asyncpg.Record, payload: TurnPayload, observations: list[dict[str, str]],
