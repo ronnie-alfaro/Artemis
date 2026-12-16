@@ -788,6 +788,9 @@ def create_app() -> FastAPI:
                     return JSONResponse({"detail": exc.detail}, exc.status_code, headers=headers)
                 web_conversation = (
                     (path == "/api/v1/speech/turns" and request.method == "POST")
+                    or (request.method == "GET" and bool(re.fullmatch(
+                        r"/api/v1/speech/chats(?:/[0-9a-f-]{36})?", path,
+                    )))
                     or bool(re.fullmatch(r"/api/v1/speech/turns/[0-9a-f-]{36}(?:/audio)?", path))
                 )
                 if identity is None or (identity["role"] != "admin" and not web_conversation):

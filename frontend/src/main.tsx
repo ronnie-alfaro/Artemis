@@ -1,4 +1,4 @@
-import { VoiceChat, VoiceEngine } from "./VoiceEngine";
+import { ChatInbox, VoiceEngine } from "./VoiceEngine";
 import { AccountSignIn, type AccountIdentity } from "./AccountSignIn";
 import { AccountSignup } from "./AccountSignup";
 import { ChannelConfiguration } from "./ChannelConfiguration";
@@ -254,7 +254,7 @@ export function App() {
     <Icon name={item.icon}/><span>{item.label}</span>{view === item.id && <i className="nav-beam"/>}
   </button>;
   const pages: Record<View, ReactNode> = {
-    VoiceChat: <VoiceChat onSpeaking={setSpeaking}/>,
+    VoiceChat: <ChatInbox onSpeaking={setSpeaking}/>,
     VoiceEngine: <VoiceEngine/>,
     Olympus: <Olympus/>,
     OlympusTasks: <OlympusTaskViewer/>,

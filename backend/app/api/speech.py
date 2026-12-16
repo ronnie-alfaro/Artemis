@@ -74,6 +74,26 @@ def _web_access(request: Request) -> tuple[RustBridge, str]:
     return bridge, identity["id"] if identity else "local-operator"
 
 
+@router.get("/chats")
+async def chats(request: Request) -> list[dict[str, object]]:
+    bridge, owner = _web_access(request)
+    return [dict(row) for row in await bridge.store.web_chats(owner)]
+
+
+@router.get("/chats/{conversation}")
+async def messages(
+    request: Request, conversation: UUID, before: int | None = None,
+) -> dict[str, object]:
+    bridge, owner = _web_access(request)
+    rows = await bridge.store.web_messages(owner, conversation, before)
+    items = []
+    for row in reversed(rows[:50]):
+        item = dict(row)
+        item["mode"] = engine.options.mode("web", item.pop("voice_mode"))
+        items.append(item)
+    return {"items": items, "more": len(rows) > 50}
+
+
 @router.post("/turns", status_code=202)
 async def submit_turn(payload: WebTurn, request: Request) -> None:
     bridge, owner = _web_access(request)
