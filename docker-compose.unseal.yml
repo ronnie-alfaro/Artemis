@@ -1,0 +1,57 @@
+services:
+  artemis-api:
+    depends_on:
+      openbao-unseal:
+        condition: service_completed_successfully
+      openbao:
+        condition: service_healthy
+
+  openbao-unseal:
+    image: openbao/openbao:2.7.0@sha256:71156a1c6623a5fa3f5e61b0c6a8ead0faf0df29a778339188443551995d1315
+    depends_on:
+      openbao:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for attempt in $$(seq 1 30); do
+          if initialized=$$(bao read -field=initialized sys/seal-status 2>/dev/null); then
+            if [ "$$initialized" != true ]; then
+              echo 'OpenBao requiere bootstrap manual.' >&2
+              exit 1
+            fi
+            sealed=$$(bao read -field=sealed sys/seal-status)
+            if [ "$$sealed" = true ]; then
+              tr -d '\r\n' < /run/unseal-key | bao write -field=sealed sys/unseal key=- >/dev/null
+            fi
+            bao status >/dev/null
+            echo 'OpenBao abierto.'
+            exit 0
+          fi
+          sleep 2
+        done
+        echo 'OpenBao no responde. Revisa la red y TLS.' >&2
+        exit 1
+    environment:
+      BAO_ADDR: https://openbao:8200
+      BAO_CACERT: /run/ca.crt
+      BAO_CLIENT_TIMEOUT: 3s
+      BAO_MAX_RETRIES: "0"
+    user: "0:0"
+    networks: [secrets-internal]
+    read_only: true
+    cap_drop: [ALL]
+    # El certificado pertenece a UID 10001 con modo 0400.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - type: bind
+        source: ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/client/ca.crt
+        target: /run/ca.crt
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ARTEMIS_OPENBAO_STATE_DIR:-/var/lib/artemis-openbao}/recovery/unseal-key
+        target: /run/unseal-key
+        read_only: true
+        bind: {create_host_path: false}
