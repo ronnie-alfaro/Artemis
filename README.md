@@ -20,6 +20,21 @@ La ilustración resume cómo una petición puede recorrer dos habilidades y reun
 sus resultados. Cada habilidad debe estar disponible para ese agente; según la
 tarea, Artemis las ejecuta en secuencia o programa la segunda para más tarde.
 
+## Consola de operaciones
+
+Ejecuta `./artemis` desde la raíz en Linux con Python 3.10 o posterior y Docker Compose v2 o posterior. El panel se actualiza cada cinco segundos. Usa ↑ y ↓ para elegir, Enter para ejecutar, 1–6 como atajos y Q para salir. El menú pide confirmación antes de interrumpir servicios. Los comandos directos se ejecutan sin confirmación.
+
+| Comando | Efecto |
+| --- | --- |
+| `./artemis status` | Muestra el estado de los servicios del proyecto activo. |
+| `./artemis start` | Inicia los servicios sin recrear contenedores existentes y comprueba la disponibilidad. |
+| `./artemis restart` | Prepara las dependencias y recrea la API y la web con las imágenes locales. |
+| `./artemis deploy` | Construye las imágenes de API y web antes de recrearlas. |
+| `./artemis doctor` | Valida Compose, los servicios, la apertura de OpenBao y las respuestas HTTP. Devuelve un código distinto de cero si falla. |
+| `./artemis stop` | Detiene los servicios del proyecto, incluidos PostgreSQL y OpenBao. Conserva los contenedores y volúmenes. |
+
+La consola respeta `COMPOSE_FILE` y los perfiles activos. Para que `start` abra OpenBao tras una parada, configura la [apertura automática](docs/openbao.md#apertura-automática-al-levantar-compose). Con apertura manual, inicia OpenBao con `docker compose up -d --no-deps openbao`, ejecuta `python3 scripts/openbao_setup.py unseal` y después `./artemis start`.
+
 ## Capacidades
 
 | Área | Funciones |

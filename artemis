@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Consola local de Artemis para Docker Compose."""
+import argparse
+import contextlib
+import datetime
+import fcntl
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+ROOT = Path(__file__).resolve().parent
+API, WEB, UNSEAL = "artemis-api", "artemis-web", "openbao-unseal"
+TTY = sys.stdout.isatty() and os.getenv("TERM") != "dumb"
+COLOR = TTY and "NO_COLOR" not in os.environ
+ACTIONS = {
+    "status": ("📊", "Actualizar estado"),
+    "start": ("🚀", "Iniciar servicios"),
+    "restart": ("🔄", "Reiniciar API y web"),
+    "deploy": ("📦", "Reconstruir y desplegar API y web"),
+    "doctor": ("🩺", "Comprobar Compose, OpenBao y HTTP"),
+    "stop": ("🛑", "Detener el proyecto"),
+}
+LABELS = {API: "API", WEB: "Web", "postgres": "PostgreSQL", "openbao": "OpenBao",
+          "artemis-bridge": "Bridge", "artemis-browser": "Navegador",
+          "artemis-browser-act": "Navegador activo", "artemis-browser-login": "Inicio de sesión"}
+
+
+class Failure(Exception):
+    pass
+
+
+def paint(value, style="36"):
+    return f"\033[{style}m{value}\033[0m" if COLOR else value
+
+
+def compose(*args, timeout=30, stream=False):
+    try:
+        result = subprocess.run(["docker", "compose", *args], cwd=ROOT, text=True,
+                                capture_output=not stream, timeout=timeout)
+    except FileNotFoundError:
+        raise Failure("Docker no está instalado o no está en PATH.") from None
+    except subprocess.TimeoutExpired:
+        raise Failure(f"Compose superó el límite de {timeout} s. Consulta ./artemis status.") from None
+    if result.returncode:
+        reason = (result.stderr or "").strip().splitlines()
+        detail = reason[-1] if reason else "Revisa el mensaje de Docker."
+        raise Failure(f"Falló docker compose {args[0]} · {detail}")
+    return result.stdout
+
+
+def services():
+    return compose("config", "--services").splitlines()
+
+
+def snapshot():
+    raw = compose("ps", "--all", "--format", "json").strip()
+    rows = json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines()]
+    return {row["Service"]: row for row in rows}
+
+
+def state(row):
+    if not row:
+        return "Sin crear", "90"
+    if row["State"] == "running":
+        return {"healthy": ("Saludable", "32"), "starting": ("Iniciando", "33"),
+                "unhealthy": ("Con fallos", "31")}.get(row.get("Health"), ("Activo", "32"))
+    if row["State"] == "exited":
+        code = row["ExitCode"]
+        return (f"Error ({code})", "31") if code else ("Detenido", "90")
+    return {"created": ("Creado", "33"), "restarting": ("Reiniciando", "33"),
+            "paused": ("En pausa", "33")}.get(row["State"], (row["State"], "31"))
+
+
+def dashboard(names):
+    rows = snapshot()
+    persistent = [name for name in names if name != UNSEAL]
+    ready = sum(state(rows.get(name))[1] == "32" for name in persistent)
+    width = min(shutil.get_terminal_size().columns, 76)
+    print(paint("✦  ARTEMIS", "1;36"), "  /  Operaciones    ", datetime.datetime.now().strftime("%H:%M:%S"))
+    print(paint("─" * width, "90"))
+    print(paint(f"{ready}/{len(persistent)} disponibles", "1;32" if ready == len(persistent) else "1;33"),
+          "  ·  Apertura de OpenBao", "automática" if UNSEAL in names else "manual")
+    wide = width >= 58
+    print(paint(f"{'SERVICIO':22} {'ESTADO':16}" + ("DOCKER" if wide else ""), "90"))
+    for name in sorted(persistent, key=lambda n: list(LABELS).index(n) if n in LABELS else 99):
+        row = rows.get(name, {})
+        label, color = state(row)
+        detail = row.get("Status", "").split(" (")[0][:width-40] if wide else ""
+        print(f"{LABELS.get(name, name):22.22}", paint(f"● {label:<13}", color), detail)
+    if UNSEAL in names and state(rows.get(UNSEAL))[1] == "31":
+        print(paint("⚠ Falló la última apertura de OpenBao.", "31"))
+    print(paint("─" * width, "90"))
+    return ready == len(persistent)
+
+
+def doctor(names):
+    compose("config", "--quiet")
+    print("✅ Configuración de Compose válida")
+    ok = dashboard(names)
+    if "openbao" in names:
+        compose("exec", "-T", "openbao", "bao", "status")
+        print("✅ OpenBao abierto")
+    address = compose("port", WEB, "8080").strip()
+    if not address:
+        raise Failure("La web no tiene un puerto publicado.")
+    port = int(address.rsplit(":", 1)[1])
+    for path in ("/", "/api/v1/health"):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", path)
+            code = conn.getresponse().status
+            if code != 200:
+                raise Failure(f"{path} devolvió HTTP {code}")
+            print(f"✅ HTTP {code}   http://127.0.0.1:{conn.port}{path}")
+        finally:
+            conn.close()
+    if not ok:
+        raise Failure("Hay servicios pendientes. Consulta ./artemis status.")
+
+
+def phase(title, *args):
+    print(paint(f"\n◆  {title}", "1;36"), flush=True)
+    started = time.monotonic()
+    compose(*args, stream=args[0] == "build", timeout=1200)
+    print(paint(f"   ✓  Listo en {time.monotonic() - started:.1f} s", "32"))
+
+
+def operate(action, names):
+    if action == "status":
+        dashboard(names)
+        return
+    if action == "doctor":
+        doctor(names)
+        return
+    # Serializa cambios desde esta copia sin crear archivos de bloqueo.
+    with Path(__file__).open() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Failure("Otra operación de Artemis está en curso.") from None
+        if action == "stop":
+            phase("Deteniendo servicios · se conservan los datos", "stop")
+            dashboard(names)
+            return
+        if action == "deploy":
+            phase("Construyendo imágenes", "build", API, WEB)
+        infra = [n for n in names if n not in (API, WEB, UNSEAL)]
+        wait = ("--wait", "--wait-timeout", "180")
+        if UNSEAL in names:
+            phase("Preparando OpenBao", "up", "-d", "--no-recreate", "--no-deps", "openbao")
+            phase("Comprobando apertura", "run", "--rm", "-T", "--no-deps", UNSEAL)
+        elif "openbao" in names:
+            print("🔐 Apertura manual · si está sellado usa python3 scripts/openbao_setup.py unseal")
+        if infra:
+            phase("Esperando dependencias", "up", "-d", "--no-recreate", *wait, *infra)
+        recreate = "--no-recreate" if action == "start" else "--force-recreate"
+        for name in (API, WEB):
+            phase(LABELS[name], "up", "-d", "--no-deps", recreate, *wait, name)
+        # El contenedor web puede figurar activo antes de que Nginx acepte conexiones.
+        for attempt in range(10):
+            try:
+                doctor(names)
+                break
+            except ConnectionError:
+                if attempt == 9:
+                    raise
+                time.sleep(1)
+
+
+def keypress():
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        if not select.select([fd], [], [], 5)[0]:
+            return ""
+        key = os.read(fd, 1)
+        if key == b"\x1b" and select.select([fd], [], [], 0.1)[0]:
+            key += os.read(fd, 2)
+        return key.decode(errors="ignore").lower()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+ERRORS = (Failure, OSError, ValueError, http.client.HTTPException)
+
+
+def menu():
+    choices = list(ACTIONS)
+    selected = 0
+    while True:
+        frame = io.StringIO()
+        with contextlib.redirect_stdout(frame):
+            try:
+                dashboard(services())
+            except ERRORS as exc:
+                print(paint(f"⚠ {exc}", "31"))
+            for index, (icon, label) in enumerate(ACTIONS.values()):
+                line = f" {index+1}  {icon}  {label} "
+                print(paint(" ›" + line, "1;30;46") if index == selected else "  " + line)
+            print(paint("\n ↑ ↓  Elegir   Enter  Ejecutar   1–6  Atajos   Q  Salir   ·  5 s", "90"), flush=True)
+        print("\033[H\033[2J" + frame.getvalue(), end="", flush=True)
+        key = keypress()
+        if key == "q":
+            return
+        if key in ("\x1b[a", "k", "\x1b[b", "j"):
+            selected = (selected + (1 if key in ("\x1b[b", "j") else -1)) % len(choices)
+            continue
+        if key and key in "123456":
+            selected = int(key)-1
+        elif key not in ("\n", "\r"):
+            continue
+        action = choices[selected]
+        if action == "status":
+            continue
+        if action in ("stop", "restart", "deploy"):
+            if input(f"¿{ACTIONS[action][1]}? [s/N] ").lower().strip() != "s":
+                continue
+        try:
+            operate(action, services())
+        except ERRORS as exc:
+            print(paint(f"❌ {exc}", "31"))
+        input("\nEnter para volver al panel ")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Sin comando abre el panel interactivo.")
+    parser.add_argument("command", nargs="?", choices=ACTIONS,
+                        help=" · ".join(f"{k} = {v[1]}" for k, v in ACTIONS.items()))
+    command = parser.parse_args().command
+    if not command and TTY and sys.stdin.isatty():
+        print("\033[?1049h", end="", flush=True)
+        try:
+            menu()
+        finally:
+            print("\033[?1049l", end="", flush=True)
+    else:
+        operate(command or "status", services())
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)
+    except ERRORS as error:
+        print(paint(f"❌ {error}", "31"), file=sys.stderr)
+        sys.exit(1)
