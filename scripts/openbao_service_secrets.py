@@ -9,6 +9,8 @@ import json
 import os
 import re
 import subprocess
+import uuid
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from openbao_setup import DEFAULT_STATE, ROOT, OpenBao, write_secret
@@ -105,7 +107,7 @@ def import_compose(secrets: ServiceSecrets) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=("import-compose", "verify", "configure-substack", "configure-buffer"),
+        "action", choices=("import-compose", "verify", "configure-substack", "configure-buffer", "configure-rtorrent"),
     )
     parser.add_argument("--handle", help="Usuario público de Substack sin @")
     arguments = parser.parse_args()
@@ -125,6 +127,23 @@ def main() -> None:
                 "ARTEMIS_SUBSTACK_SESSION", json.dumps([arguments.handle, session]), replace=True,
             )
             print("Sesión cifrada. Reinicia Artemis API para cargarla.")
+        elif arguments.action == "configure-rtorrent":
+            if not os.isatty(0):
+                parser.error("Usa una terminal interactiva.")
+            endpoint = getpass.getpass("URL HTTPS del XML-RPC de rTorrent: ").strip()
+            url = urlsplit(endpoint)
+            if (url.scheme != "https" or not url.hostname or url.username is not None
+                    or url.query or url.fragment or not url.port and ":" in url.netloc
+                    or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9_./-]*", endpoint)):
+                parser.error("Usa HTTPS sin credenciales, parámetros ni fragmentos.")
+            user = getpass.getpass("Usuario Basic: ")
+            password = getpass.getpass("Contraseña Basic: ")
+            if not user or ":" in user or not password or not (user + password).isprintable():
+                parser.error("Credenciales inválidas.")
+            secrets.write("ARTEMIS_RTORRENT", json.dumps(
+                [endpoint, user, password, uuid.uuid4().hex]
+            ), replace=True)
+            print("Cifrado verificado. Reinicia la API para cargarla.")
         elif arguments.action == "configure-buffer":
             if not os.isatty(0):
                 parser.error("Introduce la clave desde una terminal interactiva.")
@@ -134,7 +153,7 @@ def main() -> None:
             secrets.write("ARTEMIS_BUFFER_API_KEY", key, replace=True)
             print("Clave de Buffer cifrada.")
         else:
-            for name in TRANSIT_NAMES:
+            for name in (*TRANSIT_NAMES, "ARTEMIS_RTORRENT"):
                 if (secrets.state / "service-secrets" / f"{name}.bao").exists():
                     if not secrets.read(name):
                         raise ValueError("El secreto está vacío.")

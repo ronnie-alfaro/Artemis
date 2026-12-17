@@ -14,6 +14,7 @@ TRANSIT_NAMES = (
     "TMDB_RAT",
     "ARTEMIS_SUBSTACK_SESSION",
     "ARTEMIS_BUFFER_API_KEY",
+    "ARTEMIS_RTORRENT",
 )
 _values: dict[str, str] = {}
 

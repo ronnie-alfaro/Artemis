@@ -38,6 +38,7 @@ SKILL_CAPABILITIES = {
     "terraquake": TERRAQUAKE_CAPABILITY,
     "antigravity": "antigravity.assistant",
     "codex": "codex.assistant",
+    "rtorrent": "rtorrent.downloads",
     "usenet": "usenet.downloads",
     "karakeep": "karakeep.bookmarks",
     "seerr": "seerr.media",
@@ -83,7 +84,7 @@ class SkillSessionRouter:
                 if capability in allowed or (
                     not allowed and capability not in {
                         CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY,
-                        BROWSER_CAPABILITY,
+                        BROWSER_CAPABILITY, "rtorrent.downloads",
                     }
                 )}
 

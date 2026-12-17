@@ -220,6 +220,20 @@ export const skillCatalog: Skill[] = [
       { title: "Responder un comentario", description: "Contesta un comentario del hilo usando el identificador leído.", icon: "check" },
     ],
   },
+  {
+    id: "rtorrent", name: "rTorrent", category: "Descargas", icon: "arrow", service: "rTorrent y ruTorrent",
+    description: "Consulta el progreso y controla torrents individuales.",
+    confirmation: "Cada pausa o reanudación requiere confirmación.",
+    workflow: { title: "Gestionar un torrent", steps: [
+      { title: "Conecta el servicio", description: "Configura XML-RPC con OpenBao y asigna rTorrent en Agentes." },
+      { title: "Elige un torrent", description: "Escribe «torrents» y copia el hash completo." },
+      { title: "Confirma la orden", description: "Usa «pausa torrent HASH» o «reanuda torrent HASH» y responde «confirmo torrent»." },
+    ]},
+    capabilities: [
+      { title: "Estado y progreso", description: "Filtra por nombre con «torrents ubuntu».", icon: "search" },
+      { title: "Pausar o reanudar", description: "Puedes descartar la orden con «cancelar torrent».", icon: "settings" },
+    ],
+  },
 ];
 
 export const terraquake: Skill = {

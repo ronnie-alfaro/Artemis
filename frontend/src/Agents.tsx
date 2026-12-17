@@ -89,6 +89,7 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     "seerr.media": "Películas y series · Seerr",
     "github.repositories": "Repositorios y actividad · GitHub",
     "karakeep.bookmarks": "Buscar y guardar enlaces · Karakeep",
+    "rtorrent.downloads": "Consultar y controlar torrents · rTorrent",
     "usenet.downloads": "Buscar y gestionar descargas · Usenet",
     "antigravity.assistant": "Desarrollo y tareas del proyecto · AGY",
     "codex.assistant": "Asistencia y herramientas · Codex",

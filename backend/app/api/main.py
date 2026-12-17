@@ -26,6 +26,7 @@ from app.agents.google_workspace import GoogleWorkspaceAgent
 from app.agents.karakeep import KarakeepAgent
 from app.agents.memory import MemoryAgent
 from app.agents.reminders import RemindersAgent
+from app.agents.rtorrent import TorrentAgent
 from app.agents.seerr import SeerrAgent
 from app.agents.status import StatusAgent
 from app.agents.terraquake import TerraQuakeAgent
@@ -223,6 +224,8 @@ def build_orchestrator(
     karakeep = karakeep_client or UnconfiguredKarakeepClient()
     tools.register(KarakeepBookmarkTool(karakeep), authorized_agents={"karakeep"})
     karakeep_agent = KarakeepAgent(karakeep, tools, approvals)
+    torrent_agent = TorrentAgent(tools, approvals)
+    agents.register(torrent_agent)
     usenet_agent = UsenetAgent(usenet_client, tools, approvals)
     agents.register(usenet_agent)
     codex_queue = CodexQueue(os.getenv("ARTEMIS_CODEX_QUEUE_DIR"))
@@ -263,7 +266,7 @@ def build_orchestrator(
     skill_help = {
         capability.name: capability.help_text or capability.description
         for agent in (
-            *skill_agents, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
+            *skill_agents, torrent_agent, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
             google_agent, reminders_agent, usgs_agent, browser_agent,
         )
         for capability in agent.definition.capabilities
@@ -298,7 +301,7 @@ def build_orchestrator(
         },
     )
     selectors = CompositeCapabilitySelector(
-        usgs_agent, terraquake_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
+        usgs_agent, terraquake_agent, torrent_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
     )
     orchestrator = Orchestrator(
         CapabilityPlanner(agents, selectors), DAGExecutor(agents), sessions,
@@ -942,6 +945,7 @@ def create_app() -> FastAPI:
             and (google_agent.google.directory / "client").is_file(),
             TMDB_CAPABILITY: configured_tmdb_client().configured,
             "karakeep.bookmarks": app.state.karakeep_configured,
+            "rtorrent.downloads": bool(protected_service_secret("ARTEMIS_RTORRENT")),
             "usenet.downloads": app.state.usenet_configured,
             "antigravity.assistant": orchestrator.antigravity_queue.available,  # type: ignore[attr-defined]
             "codex.assistant": orchestrator.codex_queue.available,  # type: ignore[attr-defined]
@@ -1303,6 +1307,10 @@ def create_app() -> FastAPI:
                 await orchestrator.karakeep_agent.approve_operation(approval)  # type: ignore[attr-defined]
             if approval.agent_name == "google" and isinstance(google_agent, GoogleWorkspaceAgent):
                 await google_agent.approve_operation(approval)
+            if approval.agent_name == "rtorrent":
+                torrent = orchestrator.registry.get("rtorrent")  # type: ignore[attr-defined]
+                if isinstance(torrent, TorrentAgent):
+                    await torrent.approve_operation(approval)
             if approval.agent_name == "usenet" and approval.tool_name.startswith("usenet."):
                 await orchestrator.usenet_agent.approve_operation(approval)  # type: ignore[attr-defined]
             if approval.agent_name == "memory" and approval.tool_name in {
@@ -1313,7 +1321,7 @@ def create_app() -> FastAPI:
                     await memory_agent.approve_operation(approval)
             return {}
 
-        if approval.agent_name in {"seerr", "karakeep", "google", "usenet", "memory"}:
+        if approval.agent_name in {"seerr", "karakeep", "google", "usenet", "rtorrent", "memory"}:
             await minions.run_skill(approval.tool_name, execute_approved)
         return orchestrator.approvals.get(approval_id)  # type: ignore[attr-defined,no-any-return]
 

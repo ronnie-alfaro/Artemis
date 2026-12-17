@@ -66,6 +66,7 @@ DEFAULT_PRESENTATIONS = {
         description="Consulta pendientes y estados, solicita títulos y usa la API de Seerr.",
     ),
     "karakeep": SkillPresentation(name="Karakeep", description="Busca y guarda enlaces."),
+    "rtorrent": SkillPresentation(name="rTorrent", description="Consulta y controla torrents."),
     "usenet": SkillPresentation(name="Usenet", description="Busca títulos y gestiona descargas."),
 }
 
