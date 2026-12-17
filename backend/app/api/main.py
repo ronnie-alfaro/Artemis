@@ -25,6 +25,7 @@ from app.agents.github import GitHubAgent
 from app.agents.google_workspace import GoogleWorkspaceAgent
 from app.agents.karakeep import KarakeepAgent
 from app.agents.memory import MemoryAgent
+from app.agents.monitor import MonitorAgent
 from app.agents.reminders import RemindersAgent
 from app.agents.rtorrent import TorrentAgent
 from app.agents.seerr import SeerrAgent
@@ -126,6 +127,7 @@ from app.domain.seerr import (
 from app.domain.skills import (
     BROWSER_CAPABILITY,
     MEMORY_CAPABILITY,
+    MONITOR_CAPABILITY,
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
@@ -263,11 +265,13 @@ def build_orchestrator(
     reminders = ReminderService(tools)
     reminders_agent = RemindersAgent(reminders)
     agents.register(reminders_agent)
+    monitor_agent = MonitorAgent(reminders)
+    agents.register(monitor_agent)
     skill_help = {
         capability.name: capability.help_text or capability.description
         for agent in (
             *skill_agents, torrent_agent, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-            google_agent, reminders_agent, usgs_agent, browser_agent,
+            google_agent, monitor_agent, reminders_agent, usgs_agent, browser_agent,
         )
         for capability in agent.definition.capabilities
     }
@@ -639,17 +643,22 @@ def create_app() -> FastAPI:
         reminder_service: ReminderService = orchestrator.reminders  # type: ignore[attr-defined]
         reminder_store = None
         reminder_worker = None
+        monitor_task = None
         if database_url:
             reminder_store = PostgresReminderStore(database_url)
             await reminder_store.start()
             reminder_service.store = reminder_store
-            ReminderChat(
+            chat = ReminderChat(
                 {"whatsapp": runtime, "telegram": telegram},
                 {"codex": orchestrator.codex_queue,  # type: ignore[attr-defined]
                  "antigravity": orchestrator.antigravity_queue},  # type: ignore[attr-defined]
                 orchestrator.handle,
                 runtime_for=agent_channels.runtime,
-            ).bind(reminder_service)
+            )
+            chat.bind(reminder_service)
+            monitor = orchestrator.registry.get("monitor")  # type: ignore[attr-defined]
+            if isinstance(monitor, MonitorAgent):
+                monitor_task = asyncio.create_task(monitor.worker(chat))
             reminder_worker = ReminderWorker(reminder_service)
             await reminder_worker.start()
         try:
@@ -672,6 +681,9 @@ def create_app() -> FastAPI:
                 await worker.stop()
             if telegram:
                 await telegram.stop()
+            if monitor_task:
+                monitor_task.cancel()
+                await asyncio.gather(monitor_task, return_exceptions=True)
             if reminder_worker:
                 await reminder_worker.stop()
             if reminder_store:
@@ -933,6 +945,7 @@ def create_app() -> FastAPI:
 
     def whatsapp_assignable_capabilities() -> list[str]:
         configured_capabilities = {
+            MONITOR_CAPABILITY: app.state.reminders.store is not None,
             REMINDERS_CAPABILITY: app.state.reminders.store is not None,
             CURIOSITY_CAPABILITY: getattr(app.state, "curiosity", None) is not None,
             TERRAQUAKE_CAPABILITY: True,

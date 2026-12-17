@@ -31,6 +31,16 @@ class PostgresReminderStore:
     async def start(self) -> None:
         self._pool = await asyncpg.create_pool(self._database_url, min_size=1, max_size=2)
         await self.pool.execute("""
+            CREATE TABLE IF NOT EXISTS url_monitors (
+                id UUID PRIMARY KEY,
+                channel TEXT NOT NULL,
+                agent TEXT NOT NULL,
+                conversation UUID NOT NULL,
+                config JSONB NOT NULL,
+                hours INTEGER NOT NULL CHECK (hours >= 1),
+                due TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE INDEX IF NOT EXISTS url_monitors_due_idx ON url_monitors(due);
             CREATE TABLE IF NOT EXISTS reminders (
                 id UUID PRIMARY KEY,
                 message TEXT NOT NULL,

@@ -20,10 +20,14 @@ GOOGLE_CAPABILITY = "google.workspace"
 MEMORY_CAPABILITY = "memory.records"
 TERRAQUAKE_CAPABILITY = "terraquake.earthquakes"
 USGS_CAPABILITY = "usgs.earthquakes"
+MONITOR_CAPABILITY = "monitor.url"
 REMINDERS_CAPABILITY = "reminders.schedule"
 BROWSER_CAPABILITY = "browser.read"
 
 DEFAULT_PRESENTATIONS = {
+    "monitor": SkillPresentation(
+        name="Monitor de URL", description="Vigila caídas y palabras clave cada hora o más.",
+    ),
     "browser": SkillPresentation(
         name="Playwright", description="Lee páginas públicas HTTPS desde el chat.",
     ),

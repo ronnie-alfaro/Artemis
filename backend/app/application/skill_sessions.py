@@ -20,6 +20,7 @@ from app.domain.skills import (
     BROWSER_CAPABILITY,
     GOOGLE_CAPABILITY,
     MEMORY_CAPABILITY,
+    MONITOR_CAPABILITY,
     REMINDERS_CAPABILITY,
     TERRAQUAKE_CAPABILITY,
     TMDB_CAPABILITY,
@@ -29,6 +30,7 @@ from app.domain.skills import (
 )
 
 SKILL_CAPABILITIES = {
+    "monitor": MONITOR_CAPABILITY,
     "browser": BROWSER_CAPABILITY,
     "google": GOOGLE_CAPABILITY,
     "reminders": REMINDERS_CAPABILITY,
@@ -84,7 +86,7 @@ class SkillSessionRouter:
                 if capability in allowed or (
                     not allowed and capability not in {
                         CURIOSITY_CAPABILITY, GOOGLE_CAPABILITY, USGS_CAPABILITY,
-                        BROWSER_CAPABILITY, "rtorrent.downloads",
+                        BROWSER_CAPABILITY, MONITOR_CAPABILITY, "rtorrent.downloads",
                     }
                 )}
 

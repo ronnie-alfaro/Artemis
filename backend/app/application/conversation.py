@@ -37,6 +37,7 @@ from app.domain.models import (
 from app.domain.skills import (
     BROWSER_CAPABILITY,
     MEMORY_CAPABILITY,
+    MONITOR_CAPABILITY,
     REMINDERS_CAPABILITY,
     USGS_CAPABILITY,
 )
@@ -315,7 +316,9 @@ class ConversationSkillWorker:
                 result += "\n\n" + "\n".join(
                     f"{image.caption} · {image.url}" for image in response.message.images
                 )
-        if capability in {CURIOSITY_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY}:
+        if capability in {
+            CURIOSITY_CAPABILITY, MONITOR_CAPABILITY, REMINDERS_CAPABILITY, USGS_CAPABILITY,
+        }:
             job.decision = {}
             job.answer = result
             job.status = "completed"

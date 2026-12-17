@@ -107,6 +107,20 @@ export const skillCatalog: Skill[] = [
     ],
   },
   {
+    id: "monitor", name: "Monitor de URL", category: "Automatización", icon: "bell", service: "Planificador de Artemis",
+    description: "Revisa una URL HTTPS pública cada una o más horas. Avisa si falla o aparece una palabra.",
+    workflow: { title: "Vigilar una página", steps: [
+      { title: "Indica la URL", description: "Pide revisar https://example.org cada 2 horas." },
+      { title: "Añade una palabra opcional", description: "Por ejemplo, busca mantenimiento sin distinguir mayúsculas." },
+      { title: "Recibe el aviso", description: "Si hay un problema, Artemis responde en el chat de origen." },
+    ]},
+    capabilities: [
+      { title: "Detectar caídas", description: "Comprueba la conexión y el estado HTTP.", icon: "bell" },
+      { title: "Buscar texto", description: "Busca una palabra o frase en el primer MB de la respuesta.", icon: "check" },
+      { title: "Gestionar monitores", description: "Lista o cancela las revisiones desde el mismo chat.", icon: "clock" },
+    ],
+  },
+  {
     id: "reminders", name: "Tareas programadas", category: "Automatización", icon: "clock", service: "Planificador de Artemis",
     description: "Programa avisos o acciones para una fecha, un plazo o una condición.",
     workflow: { title: "Preparar un aviso a una hora concreta", steps: [

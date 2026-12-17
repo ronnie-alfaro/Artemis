@@ -81,6 +81,7 @@ export function AgentSkillsEditor({ apiFetch, endpoint, available, agentName }: 
     setSkillSaveStatus("Hay cambios sin guardar.");
   };
   const skillLabel = (skill: string) => ({
+    "monitor.url": "Monitor de URL · Caídas y palabras clave",
     "reminders.schedule": "Tareas programadas · Avisos y acciones",
     "curiosity.api": "Integrar APIs · Curiosidad",
     "memory.records": "Buscar y editar recuerdos · Chroma",

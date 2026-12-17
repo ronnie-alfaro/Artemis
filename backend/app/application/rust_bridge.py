@@ -44,6 +44,7 @@ from app.domain.models import (
 from app.domain.skills import (
     BROWSER_CAPABILITY,
     MEMORY_CAPABILITY,
+    MONITOR_CAPABILITY,
     REMINDERS_CAPABILITY,
     USGS_CAPABILITY,
 )
@@ -559,7 +560,7 @@ class RustBridge:
                 )
                 return
         if (capability in _CHART_SOURCE_SKILLS and not keep_for_chart) or capability in {
-            REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
+            MONITOR_CAPABILITY, REMINDERS_CAPABILITY, "antigravity.assistant", "codex.assistant",
         }:
             await self.store.finish(row, result, row["provider"])
             return

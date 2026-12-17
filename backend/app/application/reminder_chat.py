@@ -11,7 +11,7 @@ from app.application.reminders import ReminderService, RemindersUnavailable
 from app.application.skill_sessions import SKILL_CAPABILITIES
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.models import Channel, ChatResponse, IncomingMessage
-from app.domain.reminders import JobTrigger, Reminder, ReminderScope
+from app.domain.reminders import JobTrigger, Reminder, ReminderScope, ScheduledAction
 from app.domain.skills import REMINDERS_CAPABILITY
 
 
@@ -64,8 +64,13 @@ class ReminderChat:
             validate_action(action, allowed)
         except (ValueError, RemindersUnavailable) as error:
             return str(error)
+        return await self.execute(scope, action, allowed, f"artemis-reminder:{reminder.id}")
+
+    async def execute(
+        self, scope: ReminderScope, action: ScheduledAction, allowed: list[str], key: str,
+    ) -> str:
         response = await self.dispatch(IncomingMessage(
-            id=uuid5(NAMESPACE_URL, f"artemis-reminder:{reminder.id}"),
+            id=uuid5(NAMESPACE_URL, key),
             channel=Channel(
                 name=scope.channel, agent_name=scope.agent, allowed_capabilities=allowed,
             ),

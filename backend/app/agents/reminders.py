@@ -29,7 +29,7 @@ from app.domain.reminders import (
     TimeTrigger,
     ToolTrigger,
 )
-from app.domain.skills import REMINDERS_CAPABILITY
+from app.domain.skills import MONITOR_CAPABILITY, REMINDERS_CAPABILITY
 
 
 class DelayTrigger(BaseModel):
@@ -52,7 +52,7 @@ _STATES = {
 def validate_action(action: ScheduledAction, allowed: list[str]) -> None:
     command = action.command.strip()
     if (action.capability not in allowed or action.capability.startswith("assistant.")
-            or action.capability == REMINDERS_CAPABILITY):
+            or action.capability in {MONITOR_CAPABILITY, REMINDERS_CAPABILITY}):
         raise ValueError("La acción debe usar otra habilidad asignada a este bot.")
     if (not command or _COMMAND_CONFIRM.match(_normalize(command.lstrip("/")))
             or is_sync_command(command) or is_iteration_command(command)):

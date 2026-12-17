@@ -36,3 +36,10 @@ it("shows rTorrent commands and confirmation in the catalog", () => {
   expect(screen.getByRole("heading", { name: "Gestionar un torrent" })).toBeTruthy();
   expect(screen.getByText(/responde «confirmo torrent»/)).toBeTruthy();
 });
+
+it("shows periodic URL monitoring in the catalog", () => {
+  render(<Skills apiFetch={async () => new Response(null, { status: 404 })}/>);
+  fireEvent.click(screen.getByRole("button", { name: /Monitor de URL/ }));
+  expect(screen.getByRole("heading", { name: "Vigilar una página" })).toBeTruthy();
+  expect(screen.getByText(/primer MB/)).toBeTruthy();
+});
