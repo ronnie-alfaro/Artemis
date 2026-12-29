@@ -332,3 +332,58 @@ def test_bridge_dispatches_explicit_capability_before_session_commands(
         assert await orchestrator.skill_sessions.store.get(channel.name, bot.conversation) is None
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+async def test_meta_help_reads_only_current_schedule(tmp_path, monkeypatch):
+    orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
+
+    async def lookup(provider, name, chat):
+        assert (provider, name) == ("telegram", "primary")
+        return 5 if chat == bot.conversation else 0
+
+    orchestrator.skill_sessions.schedule_lookup = lookup
+    for text in ("ayuda autonomía", "meta-habilidades", "utiliza autonomia"):
+        response = await orchestrator.handle(IncomingMessage(
+            conversation_id=bot.conversation, channel=channel, content=text,
+        ))
+        assert "5 revisiones diarias" in response.message.content
+        assert "Curiosidad está sin permiso" in response.message.content
+        assert not response.message.deferred
+    other = await orchestrator.handle(IncomingMessage(
+        conversation_id=uuid4(), channel=channel, content="ayuda meta-habilidades",
+    ))
+    assert "No hay revisiones programadas" in other.message.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("optimized", [False, True])
+async def test_meta_skills_are_context_only(tmp_path, monkeypatch, optimized):
+    from app.domain.context_builder import ContextSettings
+
+    orchestrator, bot, _, _, _ = setup(tmp_path, monkeypatch)
+    store = SimpleNamespace(providers=AsyncMock(return_value=["codex"]),
+                            history=AsyncMock(return_value=[]), finish=AsyncMock())
+    bridge = RustBridge(store, "http://bridge", {"telegram": SimpleNamespace(runtime=bot)},
+                        orchestrator.handle, lambda *_: [])
+    bridge.schedule_lookup = AsyncMock(return_value=5)
+    bridge._decide = AsyncMock(return_value=Outcome())
+    if optimized:
+        bridge.context_token = "x" * 32
+        bridge.context_source = SimpleNamespace(
+            store=SimpleNamespace(effective=AsyncMock(return_value={"codex": ContextSettings()})),
+            prepare=AsyncMock(return_value=({}, {}, False)),
+        )
+    try:
+        row = dict(channel="telegram", bot="primary", conversation=bot.conversation, provider=None)
+        turn = dict(text="¿Tienes autonomía?", greeting="", image_context="", persona="Artemis",
+                    skills=[], approval_ids=[])
+        await bridge._model(row, turn, [])
+        request = bridge._decide.await_args.args[0]
+        prompt = (bridge.context_source.prepare.await_args.args[2] if optimized
+                  else request["prompt"])
+        assert "Autonomía está integrada" in prompt
+        assert "5 revisiones diarias" in prompt
+        assert request["capabilities"] == []
+    finally:
+        await bridge.client.aclose()

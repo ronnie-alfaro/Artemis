@@ -6,6 +6,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
+import asyncpg
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
@@ -41,6 +42,21 @@ class Autonomy:
         self.channels = channels
         self.bridge = bridge
         self.pool = bridge.store.pool
+
+    async def daily_for_chat(self, provider: str, bot: str, chat: UUID) -> int | None:
+        if provider not in {"whatsapp", "telegram"}:
+            return None
+        try:
+            row = await self.pool.fetchrow("""
+                SELECT COALESCE(s.daily, 0) AS daily FROM artemis_agent_channels c
+                LEFT JOIN agent_autonomy s ON s.agent_id=c.agent_id
+                    AND s.provider=c.provider AND s.bot=c.connection_name AND s.conversation=$4
+                WHERE c.owner_id=$1 AND c.provider=$2 AND c.connection_name=$3
+            """, self.directory.owner, provider, bot, chat)
+        except (asyncpg.PostgresError, TimeoutError):
+            logger.warning("Programación de autonomía no disponible")
+            return None
+        return int(row["daily"]) if row else None
 
     async def targets(self, agent: UUID) -> list[dict[str, Any]]:
         rows = await self.pool.fetch("""

@@ -33,6 +33,7 @@ from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
 from app.domain.image_reply import IMAGE_REPLY_CAPABILITY, IMAGE_REPLY_SKILL, ImageReply
+from app.domain.meta_skills import ScheduleLookup, meta_skills
 from app.domain.models import (
     Channel,
     ChatResponse,
@@ -151,6 +152,7 @@ class RustBridge:
         self.client = httpx.AsyncClient(timeout=415, trust_env=False)
         self.controllers = controllers
         self.runtime_for = runtime_for
+        self.schedule_lookup: ScheduleLookup | None = None
         self.substack_chat: SubstackChat | None = None
         self.handle = handle
         self.execute_prepared: Callable[
@@ -286,8 +288,16 @@ class RustBridge:
         if row["channel"] == "whatsapp" and not external_read and not browser_read:
             skills.extend((IMAGE_REPLY_SKILL, CHART_SKILL))
             assigned_skills.extend(_IMAGE_CONTRACTS)
+        daily = None
+        if self.schedule_lookup and runtime:
+            daily = await self.schedule_lookup(row["channel"], row["bot"], row["conversation"])
+        base = (
+            INSTRUCTIONS + "\nAl describir tus capacidades incluye las meta-habilidades. "
+            "Su estado actual prevalece sobre el historial. No son comandos adicionales.\n"
+            + meta_skills(allowed, daily)
+        )
         notice = editorial_notice(skills)
-        instructions = f"{INSTRUCTIONS}\n{notice}" if notice else INSTRUCTIONS
+        instructions = f"{base}\n{notice}" if notice else base
         order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
@@ -313,7 +323,9 @@ class RustBridge:
         if store and order:
             try:
                 settings = await store.effective(f"agent:{row['channel']}:{row['bot']}", order)
-                outcome = await self._context_decision(row, context, request, payload, settings)
+                outcome = await self._context_decision(
+                    row, context, request, payload, settings, base,
+                )
             except (asyncpg.PostgresError, ValidationError):
                 logger.warning("Configuración del Context Builder no disponible")
         else:
@@ -355,7 +367,7 @@ class RustBridge:
 
     async def _context_decision(
         self, row: Mapping[str, Any], context: dict[str, Any], request: dict[str, Any],
-        turn: TurnPayload, settings: dict[str, ContextSettings],
+        turn: TurnPayload, settings: dict[str, ContextSettings], instructions: str,
     ) -> Outcome:
         source = self.context_source
         if source is None:
@@ -373,7 +385,7 @@ class RustBridge:
                 for provider, provider_options in settings.items():
                     if provider_options.enabled:
                         optimized[provider], _, summaries[provider] = await source.prepare(
-                            row, context, INSTRUCTIONS, {provider: provider_options}, persist=True,
+                            row, context, instructions, {provider: provider_options}, persist=True,
                         )
             except (asyncpg.PostgresError, OSError, TimeoutError):
                 logger.warning("No se pudieron preparar candidatos de contexto")

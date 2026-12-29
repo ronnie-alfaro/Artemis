@@ -14,6 +14,7 @@ from app.application.iteration import is_iteration_command
 from app.application.substack_chat import SUBSTACK_CAPABILITY
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import CHAT_CONTEXT_KEY, chat_command
+from app.domain.meta_skills import ScheduleLookup, meta_skills
 from app.domain.models import IncomingMessage, ReactionOption
 from app.domain.reminders import CANCEL_SCHEDULE, RELATIVE_NOTICE
 from app.domain.skills import (
@@ -79,6 +80,16 @@ class SkillSessionRouter:
     reset_conversation: Callable[[UUID], None]
     store: SkillSessionStore = field(default_factory=MemorySkillSessionStore)
     bridge_commands: Callable[[], Awaitable[bool]] | None = None
+    schedule_lookup: ScheduleLookup | None = None
+
+    async def _meta(self, message: IncomingMessage) -> str:
+        channel = message.channel
+        daily = None
+        if self.schedule_lookup and channel.agent_name:
+            daily = await self.schedule_lookup(
+                channel.name, channel.agent_name, message.conversation_id,
+            )
+        return meta_skills(channel.allowed_capabilities, daily)
 
     def _available(self, message: IncomingMessage) -> dict[str, str]:
         allowed = message.channel.allowed_capabilities
@@ -113,6 +124,13 @@ class SkillSessionRouter:
         # that agent, even when it starts with session words such as "utiliza".
         if message.required_capabilities:
             return message, {}
+        if re.fullmatch(
+            r"/?(?:(?:ayuda|help|utiliza|usar|usa|estado de) +)?"
+            r"(?:meta[- ]?habilidad(?:es)?(?: +(?:de +)?autonom[ií]a)?|"
+            r"autonom[ií]a|conversaci[oó]n natural)",
+            message.content.strip(" ¿?¡!."), re.I,
+        ):
+            return self._status(message, await self._meta(message))
         if chat_command(message.content) is not None:
             if (message.channel.name not in {"whatsapp", "telegram"}
                     or CURIOSITY_CAPABILITY not in message.channel.allowed_capabilities):
@@ -221,6 +239,8 @@ class SkillSessionRouter:
         if help_target(text) is not None or normalized in {
             "ayuda", "/ayuda", "help", "/help", "qué puedes hacer", "que puedes hacer",
         }:
+            if help_target(text) is None:
+                return message, {"status_footer": await self._meta(message)}
             return message, {}
         if active == "tmdb" and "seerr" in available:
             seerr_command = normalized.startswith("seerr api ")

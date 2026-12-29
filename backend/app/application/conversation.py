@@ -24,6 +24,7 @@ from app.application.substack_chat import SKILL as SUBSTACK_SKILL
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
+from app.domain.meta_skills import meta_skills
 from app.domain.models import (
     Agent,
     AgentCapability,
@@ -150,6 +151,7 @@ class ConversationAgent:
                     metadata={"execution_id": str(request.execution_id), "deferred": "true"},
                 ))
             persona = message.channel.assistant_persona or DEFAULT_PERSONA
+            persona += "\n" + meta_skills(message.channel.allowed_capabilities)
             if message.channel.name == "whatsapp":
                 persona += "\n\n" + VOICE_INSTRUCTIONS
             self.queue.submit(
