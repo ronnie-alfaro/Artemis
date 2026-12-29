@@ -65,3 +65,19 @@ it("groups meta-skills and loads autonomy for the selected agent", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Habilidades" }));
   expect(screen.getByRole("heading", { name: "Seerr" })).toBeTruthy();
 });
+
+it("finds tasks across sections, clears empty results and restores each selection", () => {
+  render(<Skills apiFetch={async () => new Response(null, { status: 404 })}/>);
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "inexistente" } });
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar búsqueda" }));
+  fireEvent.change(search, { target: { value: "temblores magnitud" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(screen.getByRole("heading", { name: "Sismos USGS" })).toBeTruthy();
+  fireEvent.change(search, { target: { value: "conversacion natural" } });
+  fireEvent.click(screen.getByRole("button", { name: /Conversación natural/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Habilidades" }));
+  expect(screen.getByRole("heading", { name: "Sismos USGS" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Meta-habilidades" }));
+  expect(screen.getByRole("heading", { name: "Conversación natural" })).toBeTruthy();
+});

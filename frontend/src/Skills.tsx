@@ -1,11 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AutonomyDirectory } from "./Autonomy";
-import { Icon, PageHeader } from "./ui";
+import { Icon } from "./ui";
 import { skillCatalog, terraquake } from "./skill-catalog";
 
 type Props = { apiFetch: (path: string, init?: RequestInit) => Promise<Response> };
 
-const workflowIcons = ["channels", "bolt", "check"] as const;
+const builtIn = [
+  { id: "autonomy", name: "Autonomía", icon: "bolt", category: "Revisiones programadas",
+    description: "Configurar frecuencia diaria y avisos por WhatsApp o Telegram de tareas pendientes" },
+  { id: "conversation", name: "Conversación natural", icon: "agents", category: "Siempre activa",
+    description: "Hablar con el agente y responder preguntas" },
+] as const;
+
+const isMeta = (id: string) => id === "curiosity" || builtIn.some(item => item.id === id);
+const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 type SkillPresentation = { name: string };
 export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSkill?: string }) {
@@ -38,28 +46,87 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
   }, [apiFetch]);
   const visibleSkills = terraquakeAssigned ? [...skillCatalog, terraquake] : skillCatalog;
   const [selectedId, setSelectedId] = useState(initialSkill);
-  const meta = ["autonomy", "conversation", "curiosity"].includes(selectedId);
-  const menu = meta ? [
-    { id: "autonomy", name: "Autonomía", icon: "bolt", category: "Revisiones programadas" },
-    { id: "conversation", name: "Conversación natural", icon: "agents", category: "Siempre activa" },
-    ...visibleSkills.filter(skill => skill.id === "curiosity"),
-  ] as const : visibleSkills.filter(skill => skill.id !== "curiosity");
+  const [regularId, setRegularId] = useState(isMeta(initialSkill) ? "seerr" : initialSkill);
+  const [metaId, setMetaId] = useState(isMeta(initialSkill) ? initialSkill : "autonomy");
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const picker = list.current;
+    const active = picker?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    if (!picker || !active || !picker.clientHeight) return;
+    const top = active.getBoundingClientRect().top - picker.getBoundingClientRect().top;
+    if (top < 0 || top + active.offsetHeight > picker.clientHeight) {
+      picker.scrollTop += top - (picker.clientHeight - active.offsetHeight) / 2;
+    }
+  }, [selectedId, expanded, query, presentations]);
+  const meta = isMeta(selectedId);
+  const all = [...builtIn, ...visibleSkills];
+  const label = (item: typeof all[number]) => presentations[item.id]?.name ?? item.name;
+  const terms = normalize(query.trim()).split(/\s+/);
+  const menu = all.filter(item => {
+    if (!query.trim()) return isMeta(item.id) === meta;
+    const text = normalize([label(item), item.name, item.category, item.description,
+      ...("capabilities" in item ? item.capabilities.map(c => c.title + " " + c.description) : []),
+    ].join(" "));
+    return terms.every(term => text.includes(term));
+  }).sort((a, b) => label(a).localeCompare(label(b), "es"));
   const selected = visibleSkills.find(skill => skill.id === selectedId) ?? skillCatalog[0];
-  const selectedName = presentations[selected.id]?.name ?? selected.name;
+  const current = all.find(item => item.id === selectedId) ?? selected;
+  const selectedName = label(current);
+  function choose(id: string) {
+    if (isMeta(id)) setMetaId(id);
+    else setRegularId(id);
+    setSelectedId(id);
+    setQuery("");
+    setExpanded(false);
+  }
   return <div className="skills-dashboard home-dashboard">
-    <PageHeader title="Habilidades" description="Explora las habilidades y configura las capacidades propias de tus agentes."/>
-    <section className="home-card" aria-labelledby="skill-library-title">
-      <h2 id="skill-library-title">Catálogo de habilidades</h2>
-      <div className="agent-switch" role="group" aria-label="Tipo de habilidad">
-        <button aria-pressed={!meta} onClick={() => setSelectedId("seerr")}>Habilidades</button>
-        <button aria-pressed={meta} onClick={() => setSelectedId("autonomy")}>Meta-habilidades</button>
+    <header className="skill-header">
+      <h1>Habilidades</h1>
+      <div className="skill-switch" role="group" aria-label="Tipo de habilidad">
+        <button aria-pressed={!meta} onClick={() => choose(regularId)}>
+          <Icon name="skills" size={17}/>Habilidades
+        </button>
+        <button aria-pressed={meta} onClick={() => choose(metaId)}>
+          <Icon name="bolt" size={17}/>Meta-habilidades
+        </button>
       </div>
-      <div className="skill-picker" role="group" aria-label="Elegir habilidad">
-        {menu.map(skill => <button type="button" key={skill.id} aria-pressed={selectedId === skill.id}
-          aria-controls="skill-profile" onClick={() => setSelectedId(skill.id)}>
-          <span className="home-icon"><Icon name={skill.icon} size={19}/></span>
-          <span><strong>{presentations[skill.id]?.name ?? skill.name}</strong><small>{skill.category}</small></span>
-        </button>)}
+    </header>
+    <section className="home-card skill-library" aria-label="Catálogo de habilidades">
+      <div className="skill-search">
+        <Icon name="search" size={18}/>
+        <input type="search" aria-label="Buscar habilidades" placeholder="Buscar por nombre o tarea"
+          value={query} onChange={event => { setQuery(event.target.value); setExpanded(true); }}
+          onKeyDown={event => {
+            if (event.key === "Escape") { setQuery(""); setExpanded(false); }
+            if (event.key === "Enter" && menu.length && !event.nativeEvent.isComposing) choose(menu[0].id);
+          }}/>
+      </div>
+      <button ref={mobileToggle} className="skill-toggle" aria-expanded={expanded} aria-controls="skill-options"
+        onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Cerrar lista" : selectedName}<Icon name={expanded ? "close" : "menu"} size={18}/>
+      </button>
+      <div id="skill-options" className={expanded ? "skill-options open" : "skill-options"}>
+        <div className="skill-count" aria-live="polite">
+          {query.trim() ? "Resultados" : meta ? "Meta-habilidades" : "Catálogo"} · {menu.length}
+        </div>
+        <div ref={list} className="skill-picker" role="group" aria-label="Elegir habilidad">
+          {menu.map(skill => <button type="button" key={skill.id} aria-pressed={selectedId === skill.id}
+            aria-controls="skill-profile" onClick={() => {
+              choose(skill.id);
+              if (mobileToggle.current?.offsetWidth) mobileToggle.current.focus();
+            }}>
+            <span className="home-icon"><Icon name={skill.icon} size={19}/></span>
+            <span><strong>{label(skill)}</strong><small>{skill.category}</small></span>
+            {selectedId === skill.id && <Icon name="check" size={16}/>}
+          </button>)}
+          {!menu.length && <div className="skill-empty">
+            <p>No encontramos esa habilidad.</p>
+            <button onClick={() => setQuery("")}>Limpiar búsqueda</button>
+          </div>}
+        </div>
       </div>
     </section>
     {selectedId === "autonomy" ? <AutonomyDirectory apiFetch={apiFetch}/>
@@ -73,7 +140,7 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
       <div className="skill-feature">
         <div className="skill-feature-copy">
           <span className="home-icon"><Icon name={selected.icon} size={26}/></span>
-          <div><h2 id="skill-profile-title">{selectedName}</h2><p>{selected.description}</p></div>
+          <div><small>{selected.category}</small><h2 id="skill-profile-title">{selectedName}</h2><p>{selected.description}</p></div>
         </div>
         <div className="skill-connection" role="group" aria-label="Servicio de la habilidad">
           <span><Icon name="agents" size={18}/>Artemis</span>
@@ -85,9 +152,8 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
         <h3 id="skill-workflow-title">{selected.workflow.title}</h3>
         <ol className="skill-workflow-steps">
           {selected.workflow.steps.map((step, index) => <li key={step.title}>
-            <span className="home-icon"><Icon name={workflowIcons[index]} size={19}/></span>
+            <span className="skill-number">{index + 1}</span>
             <div><h4>{step.title}</h4><p>{step.description}</p></div>
-            {index < selected.workflow.steps.length - 1 && <Icon className="skill-workflow-arrow" name="arrow" size={16}/>}
           </li>)}
         </ol>
       </section>
