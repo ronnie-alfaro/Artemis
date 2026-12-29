@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS artemis_agents (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(owner_id, id)
 );
+CREATE TABLE IF NOT EXISTS agent_autonomy (
+    agent_id UUID PRIMARY KEY REFERENCES artemis_agents(id) ON DELETE CASCADE,
+    daily integer NOT NULL CHECK (daily BETWEEN 1 AND 24),
+    provider text NOT NULL, bot text NOT NULL, conversation uuid NOT NULL,
+    due timestamptz NOT NULL DEFAULT now(), cursor_turn bigint NOT NULL DEFAULT 0,
+    status text NOT NULL DEFAULT 'Pendiente', previous text NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS artemis_agent_channels (
     owner_id UUID NOT NULL,
     provider TEXT NOT NULL CHECK (provider IN ('whatsapp', 'telegram')),

@@ -144,6 +144,10 @@ class WhatsAppAgentRuntime:
             return preferred if preferred in participants else None
         return participants[0] if len(participants) == 1 else None
 
+    async def notification_destinations(self) -> dict[UUID, str]:
+        return {await self._state.conversation_for(self._agent_key, recipient): recipient
+                for recipient in await self.notification_recipients()}
+
     async def recipient_for_conversation(self, conversation_id: UUID) -> str | None:
         for recipient in await self.notification_recipients():
             if (

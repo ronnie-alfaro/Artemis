@@ -57,6 +57,8 @@ _FACT = re.compile(
     r"(?:se llama|es|usa|utiliza|consiste en)|"
     r"(?:mi|nuestro) (?:objetivo|plan|propósito) es|mi meta es|"
     r"quiero (?:aprender|desarrollar|construir|crear|mejorar)|"
+    r"tengo pendiente|me queda pendiente|nos falta|queda por|mi prioridad es|"
+    r"necesito terminar|estamos preparando|estoy preparando|mi próximo paso es|"
     r"he decidido|decidí|decidimos|acordamos|quedamos en|elegimos|"
     r"(?:ya )?(?:terminé|terminamos|completé|completamos|migramos a|implementamos)|"
     r"(?:en|para) (?:mi |nuestro |el )?[^,.!?]{2,60} (?:usamos|uso|elegimos|decidimos))"
@@ -152,7 +154,8 @@ class InteractionMemory:
         # Split sentences and coordinated preferences while keeping the user's own wording.
         parts = re.split(
             r"(?<=[.!?;])\s+|\n+|(?:,\s*| y +)(?=(?:no me |prefiero |mejor dime |"
-            r"me gusta|me encanta|mi proyecto |estoy |trabajo |decidimos ))",
+            r"me gusta|me encanta|mi proyecto |estoy |trabajo |"
+            r"tengo pendiente |mi prioridad es |decidimos ))",
             message.content.strip(), flags=re.I,
         )
         for part in parts:

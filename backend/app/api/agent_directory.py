@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.api.operator_auth import require_persona_owner
 from app.application.agent_channels import AgentChannels
+from app.application.autonomy import Autonomy, Schedule
 from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrait
 from app.domain.channels import ChannelConnection, Provider
 from app.domain.whatsapp import AgentPersona, PersonaUpdate
@@ -90,6 +91,24 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         if not deleted:
             raise HTTPException(404, "Agente no encontrado.")
         return Response(status_code=204)
+
+    @app.get("/api/v1/agent-directory/{agent_id}/autonomy")
+    async def autonomy(request: Request, agent_id: UUID) -> dict[str, Any]:
+        await owned(request, agent_id)
+        service: Autonomy = request.app.state.autonomy
+        row = await service.pool.fetchrow("""
+            SELECT daily,conversation,due,status FROM agent_autonomy WHERE agent_id=$1
+        """, agent_id)
+        return {"targets": await service.targets(agent_id), **(dict(row) if row else {"daily": 0})}
+
+    @app.put("/api/v1/agent-directory/{agent_id}/autonomy")
+    async def update_autonomy(
+        request: Request, agent_id: UUID, payload: Schedule,
+    ) -> dict[str, Any]:
+        await owned(request, agent_id)
+        service: Autonomy = request.app.state.autonomy
+        await service.configure(agent_id, payload)
+        return await autonomy(request, agent_id)
 
     @app.get("/api/v1/agent-directory/{agent_id}/skills", response_model=AgentSkills)
     async def skills(request: Request, agent_id: UUID) -> AgentSkills:

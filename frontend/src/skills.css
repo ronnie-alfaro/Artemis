@@ -2,6 +2,9 @@
   grid-template-columns: minmax(200px, .34fr) minmax(0, 1fr);
   align-items: start;
 }
+.skills-dashboard > div.skill-profile { display: grid; min-width: 0; }
+.skills-dashboard .agent-switch { margin: 12px 0; }
+.skills-dashboard .agent-switch button { flex: 1 1 auto; }
 .skills-dashboard > .home-banner { grid-column: 1 / -1; }
 .skill-profile { grid-column: 2; gap: 20px; }
 

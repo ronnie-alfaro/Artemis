@@ -67,6 +67,7 @@ from app.application.action_policy import ActionPolicy
 from app.application.agent_channels import AgentChannels
 from app.application.antigravity import AntigravityDeliveryWorker, AntigravityQueue
 from app.application.approvals import ApprovalStore
+from app.application.autonomy import Autonomy
 from app.application.channels import ChannelController
 from app.application.codex import CodexDeliveryWorker, CodexQueue
 from app.application.conversation import ConversationAgent, ConversationSkillWorker
@@ -270,8 +271,8 @@ def build_orchestrator(
     skill_help = {
         capability.name: capability.help_text or capability.description
         for agent in (
-            *skill_agents, torrent_agent, curiosity_agent, terraquake_agent, memory_agent, tmdb_agent,
-            google_agent, monitor_agent, reminders_agent, usgs_agent, browser_agent,
+            *skill_agents, torrent_agent, curiosity_agent, terraquake_agent, memory_agent,
+            tmdb_agent, google_agent, monitor_agent, reminders_agent, usgs_agent, browser_agent,
         )
         for capability in agent.definition.capabilities
     }
@@ -305,7 +306,8 @@ def build_orchestrator(
         },
     )
     selectors = CompositeCapabilitySelector(
-        usgs_agent, terraquake_agent, torrent_agent, karakeep_agent, usenet_agent, tmdb_agent, seerr_agent,
+        usgs_agent, terraquake_agent, torrent_agent, karakeep_agent, usenet_agent, tmdb_agent,
+        seerr_agent,
     )
     orchestrator = Orchestrator(
         CapabilityPlanner(agents, selectors), DAGExecutor(agents), sessions,
@@ -661,9 +663,16 @@ def create_app() -> FastAPI:
                 monitor_task = asyncio.create_task(monitor.worker(chat))
             reminder_worker = ReminderWorker(reminder_service)
             await reminder_worker.start()
+        autonomy_worker = None
+        if directory and bridge:
+            app.state.autonomy = Autonomy(directory, agent_channels, bridge)
+            autonomy_worker = asyncio.create_task(app.state.autonomy.run())
         try:
             yield
         finally:
+            if autonomy_worker:
+                autonomy_worker.cancel()
+                await asyncio.gather(autonomy_worker, return_exceptions=True)
             if bridge:
                 await bridge.close()
                 orchestrator.defer_skill = None

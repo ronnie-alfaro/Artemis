@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AutonomyDirectory } from "./Autonomy";
 import { Icon, PageHeader } from "./ui";
 import { skillCatalog, terraquake } from "./skill-catalog";
 
@@ -37,21 +38,38 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
   }, [apiFetch]);
   const visibleSkills = terraquakeAssigned ? [...skillCatalog, terraquake] : skillCatalog;
   const [selectedId, setSelectedId] = useState(initialSkill);
+  const meta = ["autonomy", "conversation", "curiosity"].includes(selectedId);
+  const menu = meta ? [
+    { id: "autonomy", name: "Autonomía", icon: "bolt", category: "Revisiones programadas" },
+    { id: "conversation", name: "Conversación natural", icon: "agents", category: "Siempre activa" },
+    ...visibleSkills.filter(skill => skill.id === "curiosity"),
+  ] as const : visibleSkills.filter(skill => skill.id !== "curiosity");
   const selected = visibleSkills.find(skill => skill.id === selectedId) ?? skillCatalog[0];
   const selectedName = presentations[selected.id]?.name ?? selected.name;
   return <div className="skills-dashboard home-dashboard">
-    <PageHeader title="Habilidades" description="Explora lo que Artemis puede hacer con las habilidades asignadas a tus agentes."/>
+    <PageHeader title="Habilidades" description="Explora las habilidades y configura las capacidades propias de tus agentes."/>
     <section className="home-card" aria-labelledby="skill-library-title">
-      <div className="home-card-heading"><h2 id="skill-library-title">Catálogo de habilidades</h2></div>
+      <h2 id="skill-library-title">Catálogo de habilidades</h2>
+      <div className="agent-switch" role="group" aria-label="Tipo de habilidad">
+        <button aria-pressed={!meta} onClick={() => setSelectedId("seerr")}>Habilidades</button>
+        <button aria-pressed={meta} onClick={() => setSelectedId("autonomy")}>Meta-habilidades</button>
+      </div>
       <div className="skill-picker" role="group" aria-label="Elegir habilidad">
-        {visibleSkills.map(skill => <button type="button" key={skill.id} aria-pressed={selected.id === skill.id}
+        {menu.map(skill => <button type="button" key={skill.id} aria-pressed={selectedId === skill.id}
           aria-controls="skill-profile" onClick={() => setSelectedId(skill.id)}>
           <span className="home-icon"><Icon name={skill.icon} size={19}/></span>
           <span><strong>{presentations[skill.id]?.name ?? skill.name}</strong><small>{skill.category}</small></span>
         </button>)}
       </div>
     </section>
-    <section id="skill-profile" className="home-card skill-profile" aria-labelledby="skill-profile-title">
+    {selectedId === "autonomy" ? <AutonomyDirectory apiFetch={apiFetch}/>
+      : selectedId === "conversation" ? <section id="skill-profile" className="home-card skill-profile">
+        <h2>Conversación natural</h2>
+        <p>Todos los agentes pueden conversar, responder preguntas y elegir entre sus habilidades asignadas.
+          Esta capacidad está siempre activa.</p>
+        <p>En la ficha del agente puedes personalizar su forma de hablar y su saludo.</p>
+      </section>
+      : <section id="skill-profile" className="home-card skill-profile" aria-labelledby="skill-profile-title">
       <div className="skill-feature">
         <div className="skill-feature-copy">
           <span className="home-icon"><Icon name={selected.icon} size={26}/></span>
@@ -81,6 +99,6 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
         </li>)}
       </ul>
       {selected.confirmation && <p className="skill-confirmation"><Icon name="check" size={17}/>{selected.confirmation}</p>}
-    </section>
+    </section>}
   </div>;
 }

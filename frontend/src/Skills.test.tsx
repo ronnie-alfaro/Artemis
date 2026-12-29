@@ -43,3 +43,25 @@ it("shows periodic URL monitoring in the catalog", () => {
   expect(screen.getByRole("heading", { name: "Vigilar una página" })).toBeTruthy();
   expect(screen.getByText(/primer MB/)).toBeTruthy();
 });
+
+it("groups meta-skills and loads autonomy for the selected agent", async () => {
+  const apiFetch = vi.fn(async (path: string) => {
+    if (path === "/api/v1/agent-directory") return Response.json({
+      agents: [{ id: "a", name: "Alfa" }, { id: "b", name: "Beta" }],
+    });
+    if (path.endsWith("/autonomy")) return Response.json({ daily: 0, targets: [] });
+    return new Response(null, { status: 404 });
+  });
+  render(<Skills apiFetch={apiFetch}/>);
+  fireEvent.click(screen.getByRole("button", { name: "Meta-habilidades" }));
+  const agent = await screen.findByRole("combobox", { name: "Agente" });
+  fireEvent.change(agent, { target: { value: "b" } });
+  await screen.findByRole("button", { name: "Guardar autonomía" });
+  expect(apiFetch).toHaveBeenCalledWith("/api/v1/agent-directory/b/autonomy", expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: /Conversación natural/ }));
+  expect(screen.getByRole("heading", { name: "Conversación natural" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Curiosidad/ }));
+  expect(screen.getByRole("heading", { name: "Curiosidad" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Habilidades" }));
+  expect(screen.getByRole("heading", { name: "Seerr" })).toBeTruthy();
+});

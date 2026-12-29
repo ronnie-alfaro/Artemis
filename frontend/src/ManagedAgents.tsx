@@ -1,3 +1,4 @@
+import { Autonomy } from "./Autonomy";
 import { useEffect, useRef, useState } from "react";
 import { AgentSkillsEditor, type AgentChannel } from "./Agents";
 import { apiFetch } from "./api";
@@ -315,6 +316,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
           <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}><Icon name="channels" size={17}/>Canales</button>
         </div>
       </section>
+      {tab === "skills" && <Autonomy apiFetch={apiFetch} key={selected.id + "-autonomy"} agent={selected.id}/>}
       {tab === "skills" && <AgentSkillsEditor key={selected.id} agentName={selected.name}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}
       {tab === "channels" && <>
