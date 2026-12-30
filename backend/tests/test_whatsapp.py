@@ -446,3 +446,35 @@ def test_channel_runtimes_share_profile_changes_and_keep_transport_conversations
         assert (await wa.persona_profile()).display_name == "Artemis"
 
     asyncio.run(exercise())
+
+
+def test_long_pending_text_and_oversized_message_do_not_block_queue():
+    state = FakeState()
+    texts = ["ñ" * 40571, "a" * 50001, "á" * 50000, "siguiente"]
+    for index, text in enumerate(texts):
+        state.inbox[str(index)] = WhatsAppInbound(
+            id=str(index), sender_id="user:123", timestamp="1736844652",
+            type=WhatsAppMessageType.TEXT, text=text,
+        )
+    client = FakeClient(WhatsAppUpdateBatch(messages=[], next_offset=42))
+    handled = []
+
+    async def handle(message):
+        handled.append(message.content)
+        return ChatResponse(
+            message=OutgoingMessage(
+                conversation_id=message.conversation_id, content="ok", execution_id=uuid4(),
+            ),
+            plan=ExecutionPlan(conversation_id=message.conversation_id, nodes=[]),
+            executions=[],
+        )
+
+    runtime = WhatsAppAgentRuntime(
+        WhatsAppSettings(agent_name="primary", token="secret"), client, state, handle,
+    )
+    asyncio.run(runtime.run_once())
+    asyncio.run(runtime.run_once())
+    assert handled == [texts[0], texts[2], texts[3]]
+    assert state.complete == set(state.inbox)
+    assert len(client.sent) == 4
+    assert "50.000" in client.sent[1][1]

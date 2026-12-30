@@ -347,8 +347,8 @@ export function VoiceChat({ onSpeaking, conversation, saved, title, onList, onCh
     </div>
     {error && <div role="alert">{error} <button onClick={() => { setError(""); setRetry(n => n + 1); }}>Reintentar</button></div>}
     <form className="chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
-      <Dictation append={words => setContent(value => [value, words].filter(Boolean).join(" ").slice(0, 20000))}/>
-      <textarea aria-label="Mensaje" placeholder="Escribe un mensaje…" rows={1} required maxLength={20000} value={content}
+      <Dictation append={words => setContent(value => [value, words].filter(Boolean).join(" ").slice(0, 50000))}/>
+      <textarea aria-label="Mensaje" placeholder="Escribe un mensaje…" rows={1} required maxLength={50000} value={content}
         disabled={sending} onChange={event => setContent(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

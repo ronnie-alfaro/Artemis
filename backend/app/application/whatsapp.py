@@ -14,6 +14,7 @@ from app.application.whatsapp_formatting import whatsapp_chunks
 from app.domain.chart_reply import ChartReply
 from app.domain.image_reply import ImageReply
 from app.domain.models import (
+    MAX_MESSAGE_LENGTH,
     Channel,
     ChatResponse,
     ExecutionPlan,
@@ -241,7 +242,13 @@ class WhatsAppAgentRuntime:
         passive_answer = None
         scope = f"{self._channel_name}:{self._agent_key}:{conversation_id}"
         agent = self._settings.agent_name
-        if inbound.type == WhatsAppMessageType.IMAGE:
+        if len(content) > MAX_MESSAGE_LENGTH:
+            limit = f"{MAX_MESSAGE_LENGTH:,}".replace(",", ".")
+            passive_answer = (
+                f"El mensaje supera el límite de {limit} caracteres. "
+                "Envíamelo en varias partes para poder leerlo completo."
+            )
+        elif inbound.type == WhatsAppMessageType.IMAGE:
             instruction = (inbound.text or (inbound.attachments[0].caption
                            if inbound.attachments else "") or "").strip()
             try:

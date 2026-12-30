@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.image_reply import ImageReply
 
+MAX_MESSAGE_LENGTH = 50_000
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -76,7 +78,7 @@ class IncomingMessage(BaseModel):
     id: UUID = Field(default_factory=uuid4)
     conversation_id: UUID
     channel: Channel
-    content: str = Field(min_length=1, max_length=20_000)
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     required_capabilities: list[str] = Field(default_factory=list)
     received_at: datetime = Field(default_factory=utcnow)
     provider_message_id: str | None = None
@@ -213,7 +215,7 @@ class APIError(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=20_000)
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     conversation_id: UUID | None = None
     required_capabilities: list[str] = Field(default_factory=list)
 

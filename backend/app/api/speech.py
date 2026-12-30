@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.application.rust_bridge import RustBridge
+from app.domain.models import MAX_MESSAGE_LENGTH
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.piper_tts import AudioFormat, VoiceBusy, VoiceOptions, engine
 
@@ -22,7 +23,7 @@ class SpeechRequest(BaseModel):
 class WebTurn(BaseModel):
     id: UUID
     conversation_id: UUID
-    content: str = Field(min_length=1, max_length=20000)
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
 
 @router.get("/status")
