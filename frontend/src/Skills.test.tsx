@@ -49,7 +49,11 @@ it("groups meta-skills and loads autonomy for the selected agent", async () => {
     if (path === "/api/v1/agent-directory") return Response.json({
       agents: [{ id: "a", name: "Alfa" }, { id: "b", name: "Beta" }],
     });
-    if (path.endsWith("/autonomy")) return Response.json({ daily: 0, targets: [] });
+    if (path.endsWith("/autonomy")) return Response.json({
+      daily: 5, targets: [], reviews: [
+        { at: "2026-12-30T12:00:00Z", status: "Omitido · Proyecto cerrado" },
+      ],
+    });
     return new Response(null, { status: 404 });
   });
   render(<Skills apiFetch={apiFetch}/>);
@@ -57,6 +61,7 @@ it("groups meta-skills and loads autonomy for the selected agent", async () => {
   const agent = await screen.findByRole("combobox", { name: "Agente" });
   fireEvent.change(agent, { target: { value: "b" } });
   await screen.findByRole("button", { name: "Guardar autonomía" });
+  await screen.findByText("Omitido · Proyecto cerrado");
   expect(apiFetch).toHaveBeenCalledWith("/api/v1/agent-directory/b/autonomy", expect.anything());
   fireEvent.click(screen.getByRole("button", { name: /Conversación natural/ }));
   expect(screen.getByRole("heading", { name: "Conversación natural" })).toBeTruthy();

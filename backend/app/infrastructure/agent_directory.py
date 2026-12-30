@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS agent_autonomy (
     due timestamptz NOT NULL DEFAULT now(), cursor_turn bigint NOT NULL DEFAULT 0,
     status text NOT NULL DEFAULT 'Pendiente', previous text NOT NULL DEFAULT ''
 );
+ALTER TABLE agent_autonomy ADD COLUMN IF NOT EXISTS reviews jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE agent_autonomy ADD COLUMN IF NOT EXISTS last_sent timestamptz;
 CREATE TABLE IF NOT EXISTS artemis_agent_channels (
     owner_id UUID NOT NULL,
     provider TEXT NOT NULL CHECK (provider IN ('whatsapp', 'telegram')),

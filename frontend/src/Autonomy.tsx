@@ -40,6 +40,7 @@ type ReviewSettings = {
   conversation?: string;
   due?: string;
   status?: string;
+  reviews?: { at: string; status: string; tool?: string; preview?: string }[];
   targets: { conversation: string; label: string }[];
 };
 
@@ -85,8 +86,11 @@ export function Autonomy({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
 
   return <section className="home-card managed-agent-controls" aria-label="Autonomía">
     <div className="home-card-heading"><h2>Autonomía</h2><StatusTag tone="neutral">Meta-habilidad</StatusTag></div>
-    <p>Revisa los últimos 20 intercambios de la semana en el chat elegido. Si hay un pendiente nuevo,
-      prepara un borrador, un plan o una lista y lo envía al mismo chat.</p>
+    <p>Retoma proyectos y propone mejoras aunque no haya mensajes nuevos. Si no hay pendientes,
+      busca una idea nueva basada en trabajos anteriores. Revisa hasta 60
+      intercambios de los últimos 30 días y los recuerdos autorizados. Puede consultar una API
+      de lectura o un enlace de documentación o Wikipedia del chat si tiene permiso.
+      Sin mensajes nuevos, envía como máximo un avance cada 24 horas.</p>
     {settings && <form onSubmit={event => { event.preventDefault(); void save(); }}>
       <label>Revisiones al día
         <select disabled={busy} value={settings.daily} onChange={event => {
@@ -100,7 +104,7 @@ export function Autonomy({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
       <label>Canal y destinatario
         <select disabled={busy || !settings.daily} required value={settings.conversation ?? ""}
           onChange={event => {
-            setSettings({ ...settings, conversation: event.target.value, due: undefined });
+            setSettings({ ...settings, conversation: event.target.value, due: undefined, reviews: [] });
             setNotice("");
           }}>
           <option value="">{settings.targets.length ? "Selecciona un chat" : "Sin chats activos"}</option>
@@ -110,6 +114,15 @@ export function Autonomy({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
       <button className="primary" disabled={busy}>Guardar autonomía</button>
     </form>}
     {settings?.due && <small>{settings.status} · Próxima revisión {new Date(settings.due).toLocaleString()}</small>}
+    {!!settings?.reviews?.length && <section aria-label="Historial de autonomía">
+      <h3>Últimas revisiones</h3>
+      <ol>{settings.reviews.map(review => <li key={review.at}>
+        <time dateTime={review.at}>{new Date(review.at).toLocaleString()}</time>
+        <div>{review.status}</div>
+        {review.tool && <small>Consulta · {review.tool}</small>}
+        {review.preview && <p>{review.preview}</p>}
+      </li>)}</ol>
+    </section>}
     {notice && <p role="status">{notice}</p>}
   </section>;
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from typing import Annotated, Any
 from uuid import UUID
@@ -97,9 +98,11 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         await owned(request, agent_id)
         service: Autonomy = request.app.state.autonomy
         row = await service.pool.fetchrow("""
-            SELECT daily,conversation,due,status FROM agent_autonomy WHERE agent_id=$1
+            SELECT daily,conversation,due,status,reviews::text FROM agent_autonomy WHERE agent_id=$1
         """, agent_id)
-        return {"targets": await service.targets(agent_id), **(dict(row) if row else {"daily": 0})}
+        data: dict[str, Any] = dict(row) if row else {"daily": 0}
+        data["reviews"] = json.loads(data.get("reviews", "[]"))
+        return {"targets": await service.targets(agent_id), **data}
 
     @app.put("/api/v1/agent-directory/{agent_id}/autonomy")
     async def update_autonomy(

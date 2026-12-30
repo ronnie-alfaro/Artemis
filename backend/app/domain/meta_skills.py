@@ -24,8 +24,8 @@ def meta_skills(allowed: list[str], daily: int | None = None) -> str:
         "Meta-habilidades de Artemis\n"
         "• Conversación natural está integrada.\n"
         "• Autonomía está integrada y no requiere asignación. "
-        f"{schedule} Revisa conversaciones recientes y prepara un borrador, plan o lista "
-        "si encuentra un pendiente nuevo. Solo avisa cuando hay trabajo que entregar. "
+        f"{schedule} Retoma proyectos aunque no haya mensajes nuevos, propone mejoras "
+        "y consulta fuentes de lectura autorizadas. Solo avisa si aporta algo concreto. "
         "Se configura en Habilidades → Meta-habilidades → Autonomía, no por chat.\n"
         f"• Curiosidad está {curiosity}."
     )

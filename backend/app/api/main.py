@@ -665,7 +665,9 @@ def create_app() -> FastAPI:
             await reminder_worker.start()
         autonomy_worker = None
         if directory and bridge:
-            app.state.autonomy = Autonomy(directory, agent_channels, bridge)
+            app.state.autonomy = Autonomy(
+                directory, agent_channels, bridge, conversation_agent.learned_queries,
+            )
             bridge.schedule_lookup = app.state.autonomy.daily_for_chat
             if orchestrator.skill_sessions:
                 orchestrator.skill_sessions.schedule_lookup = bridge.schedule_lookup
