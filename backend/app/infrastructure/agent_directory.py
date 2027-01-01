@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS artemis_agents (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(owner_id, id)
 );
+CREATE TABLE IF NOT EXISTS agent_identity (
+    agent_id uuid PRIMARY KEY REFERENCES artemis_agents(id) ON DELETE CASCADE,
+    version bigint NOT NULL DEFAULT 1, config jsonb NOT NULL, initial jsonb NOT NULL,
+    history jsonb NOT NULL DEFAULT '[]', journal jsonb NOT NULL DEFAULT '[]',
+    signals jsonb NOT NULL DEFAULT '{}', pending uuid, last_attempt timestamptz,
+    spent integer NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS agent_autonomy (
     agent_id UUID PRIMARY KEY REFERENCES artemis_agents(id) ON DELETE CASCADE,
     daily integer NOT NULL CHECK (daily BETWEEN 1 AND 24),

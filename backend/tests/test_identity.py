@@ -1,0 +1,156 @@
+import json
+import os
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import asyncpg
+import httpx
+import pytest
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import ValidationError
+
+from app.api.agent_directory import install_agent_directory
+from app.application.identity import IdentityEngine, eligible, evolve
+from app.domain.identity import Identity, Reflection, Trait
+from app.domain.skills import MEMORY_CAPABILITY
+from app.infrastructure.agent_directory import PostgresAgentDirectory
+from app.infrastructure.identity import Edit, Identities
+from app.infrastructure.memory_manager import MemoryManager
+
+
+def sample():
+    return Reflection(kind="pregunta", note="¿Cómo puedo verificar mejor mis ideas?",
+                      evidence="investigar", trait="Iniciativa", direction=1, action="investigar")
+
+
+def test_origin_limits_and_review():
+    config = Identity.seed("Soy curiosa y analítica, poco prudente")
+    assert config.score("Curiosidad", "Pensamiento crítico") == 85
+    assert config.score("Prudencia") == 35
+    assert len(config.traits) == 24
+    assert sample().warrants_review(config)
+    assert Trait(value=94).adjusted(1) == 95
+    assert Trait(value=92, mode="fija").adjusted(-1) == 92
+    with pytest.raises(ValidationError):
+        Trait(value=98)
+    with pytest.raises(ValidationError):
+        Identity(traits={})
+    with pytest.raises(ValidationError):
+        Identity.model_validate({**config.model_dump(), "permissions": ["admin"]})
+    assert eligible("Quiero investigar", "Vale", config)
+    assert not eligible("No guardes esto, quiero investigar", "Vale", config)
+    config.enabled = False
+    assert not config.core()
+    assert not eligible("Quiero investigar", "Vale", config)
+
+
+def test_evidence_must_accumulate():
+    config = Identity.seed("")
+    signals = {}
+    trait = config.traits["Iniciativa"]
+    evolve(config, signals, sample())
+    assert trait.value == 65
+    evolve(config, signals, sample())
+    assert trait.value == 67
+    trait.mode = "supervisada"
+    evolve(config, signals, sample())
+    assert evolve(config, signals, sample())[1]
+    assert trait.value == 67
+
+
+@pytest.mark.asyncio
+async def test_identity_postgres_and_memory():
+    dsn = os.getenv("ARTEMIS_IDENTITY_TEST_DSN")
+    if not dsn:
+        pytest.skip("Requires isolated PostgreSQL")
+    owner, chat = uuid4(), uuid4()
+    schema = "test_" + owner.hex
+    connection = await asyncpg.connect(dsn)
+    await connection.execute(f"CREATE SCHEMA {schema}")
+    directory = PostgresAgentDirectory(dsn, owner)
+    try:
+        # A disposable schema keeps the directory and the turn queue isolated.
+        sep = "&" if "?" in dsn else "?"
+        directory = PostgresAgentDirectory(f"{dsn}{sep}search_path={schema}", owner)
+        await connection.execute(f"CREATE TABLE {schema}.artemis_users(id uuid PRIMARY KEY)")
+        await connection.execute(f"INSERT INTO {schema}.artemis_users VALUES ($1)", owner)
+        await directory.start()
+        pool = directory._connection_pool
+        await pool.execute("""
+            CREATE TABLE bridge_turns(id uuid,channel text,bot text,conversation uuid,
+                                      payload jsonb,reply text,phase text)
+        """)
+        agent = await directory.create("Artemis")
+        await directory.assign("telegram", "test", agent)
+        store = Identities(directory)
+        app = FastAPI()
+        app.state.agent_directory = directory
+        app.state.persona_owner = owner
+        install_agent_directory(app, list)
+
+        @app.middleware("http")
+        async def user(request: Request, call_next):
+            request.state.user = {"id": request.headers.get("test-user")}
+            return await call_next(request)
+
+        path = f"/api/v1/agent-directory/{agent}/identity"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test") as client:
+            assert (await client.get(path)).status_code == 403
+            client.headers["test-user"] = str(owner)
+            assert (await client.get(path.replace(str(agent), str(uuid4())))).status_code == 404
+            body = (await client.get(path)).json()
+            assert body["version"] == 1
+            assert len(body["config"]["traits"]) == 24
+            invalid = {"action": "save", "version": 1, "config": {"enabled": False}}
+            assert (await client.put(path, json=invalid)).status_code == 422
+        view = await store.view(agent)
+        config = view["config"]
+        config.traits["Iniciativa"].mode = "supervisada"
+        config.initiative = "actuar"
+        await store.edit(agent, Edit(action="save", version=1, config=config))
+        with pytest.raises(HTTPException):
+            await store.edit(agent, Edit(action="save", version=1, config=config))
+        await pool.execute("""
+            INSERT INTO agent_autonomy(agent_id,daily,provider,bot,conversation,due)
+            VALUES ($1,3,'telegram','test',$2,now()+interval '3 hours')
+        """, agent, chat)
+        runtime = SimpleNamespace(capabilities=AsyncMock(return_value=[MEMORY_CAPABILITY]))
+        decision = SimpleNamespace(command="", capability="", reply="")
+        memory = MemoryManager()
+        bridge = SimpleNamespace(
+            runtime=lambda t: runtime, enabled=AsyncMock(return_value=True),
+            store=SimpleNamespace(providers=AsyncMock(return_value=["test"])),
+            _decide=AsyncMock(return_value=SimpleNamespace(decision=decision)),
+            interaction_memory=SimpleNamespace(memory=memory),
+        )
+        engine = IdentityEngine(store, bridge)
+        for index in range(2):
+            event = uuid4()
+            text = f"Quiero investigar el tema {index}"
+            decision.reply = sample().model_copy(update={
+                "evidence": text, "note": f"¿Cómo puedo verificar mi hipótesis {index}?",
+            }).model_dump_json()
+            await pool.execute("""
+                INSERT INTO bridge_turns VALUES ($1,'telegram','test',$2,$3,'Vale','done')
+            """, event, chat, json.dumps({"text": text}))
+            await pool.execute("UPDATE agent_identity SET last_attempt=NULL")
+            await engine.observe(dict(id=event, channel="telegram", bot="test"), text, "Vale")
+            await engine.process(agent, event)
+        view = await store.view(agent)
+        assert len(view["journal"]) == 2 and view["journal"][0]["pending"]
+        assert await pool.fetchval("SELECT due<=now() FROM agent_autonomy")
+        assert "hipótesis" in await engine.context("telegram", "test", chat, text, True)
+        assert "hipótesis" not in await engine.context("telegram", "test", uuid4(), text, True)
+        assert "hipótesis" not in await engine.context("telegram", "test", chat, text, False)
+        assert memory.context_memories(f"identity:{agent}:test", "telegram", str(chat), text, 1)
+        await store.edit(agent, Edit(action="approve", version=4, event=str(event)))
+        assert (await store.view(agent))["config"].score("Iniciativa") == 67
+        await store.edit(agent, Edit(action="restore", version=5, target=1))
+        assert (await store.view(agent))["config"].score("Iniciativa") == 65
+    finally:
+        if directory._pool:
+            await directory._pool.close()
+        await connection.execute(f"DROP SCHEMA {schema} CASCADE")
+        await connection.close()

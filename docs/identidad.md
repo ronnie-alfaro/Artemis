@@ -1,0 +1,19 @@
+# Identidad evolutiva
+
+En **PERSONA → Identidad evolutiva** o **Agentes → Identidad evolutiva**, el propietario puede elegir la personalidad que desea editar. La primera consulta inicializa 24 rasgos a partir de palabras de PERSONA. Un rasgo sin indicios recibe 65 puntos, uno mencionado recibe 85 y una negación simple lo sitúa en 35. Es una aproximación léxica editable. Actualizar PERSONA conserva la evolución. **Recalcular rasgos desde PERSONA** propone reemplazar valores, rangos y modos al guardar.
+
+Cada pilar muestra el promedio de sus ocho rasgos. El modo fijo detiene los cambios automáticos, el evolutivo admite 0 a 100, el limitado respeta el rango configurado y el supervisado requiere aprobación. Paso indica la cantidad de puntos por ajuste. La versión protege las ediciones simultáneas. El historial permite recuperar las últimas 30 configuraciones sin borrar experiencias. Guardar una configuración o restaurarla cierra propuestas anteriores y reinicia los contadores de evidencia.
+
+## Conversación y aprendizaje
+
+El puente emplea la identidad del canal. El chat web usa la identidad de WhatsApp principal cuando está vinculada. La vía alternativa de conversación usa el perfil sin iniciar reflexiones. Desactivar la identidad conserva su estado y vuelve a PERSONA.
+
+Con Memoria habilitada, un turno de texto finalizado sin herramientas puede despertar una reflexión por su contenido y extensión. Se excluyen mensajes privados según el filtro de memoria, incluidos los que piden no guardar. La selección automática es parcial. El límite inicial es de tres intentos por día y se puede ajustar de cero a doce. Entre intentos del mismo día transcurren al menos diez minutos. Se conserva el último turno pendiente por identidad y se agrupan ráfagas. Un intento fallido consume presupuesto. El modelo puede omitir una reflexión y carece de herramientas durante esa evaluación.
+
+La reflexión debe incluir una cita literal del turno. Esta comprobación verifica procedencia, no la veracidad de la conclusión. La evolución necesita dos señales netas en el mismo sentido, tres si Continuidad alcanza 80. Una señal contraria reduce el contador. Los rasgos numéricos son comunes a la identidad. Las notas que recibe el modelo están separadas por canal, conexión y conversación. El propietario puede revisar las últimas 40 experiencias con su evidencia en el panel. El índice vectorial conserva reflexiones anteriores en un espacio propio por identidad y conexión. Se utilizan hasta tres notas en el contexto.
+
+## Iniciativas
+
+**Solo observar** registra las propuestas y mantiene la programación existente de Autonomía. **Actuar con Autonomía** permite que una propuesta adelante una revisión cuando el chat coincide con el destino configurado, hay cuota disponible en las últimas 24 horas y pasó al menos una hora desde el último envío. La revisión puede optar por el silencio y solo consulta lecturas del catálogo autorizado. Identidad no otorga herramientas, modifica credenciales ni crea destinatarios.
+
+La configuración por propietario usa GET y PUT en `/api/v1/agent-directory/{agent_id}/identity`. PUT requiere la versión vigente y una acción entre `save`, `restore`, `approve` y `reject`. Las pruebas de persistencia usan `ARTEMIS_IDENTITY_TEST_DSN` con una base PostgreSQL de pruebas.

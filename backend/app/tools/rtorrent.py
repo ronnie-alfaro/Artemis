@@ -11,7 +11,7 @@ from app.domain.models import ApprovalStatus, RiskLevel, Tool, ToolInvocation, T
 from app.infrastructure.service_secrets import protected_service_secret
 
 monkey_patch()
-SECRET = "ARTEMIS_RTORRENT"
+CONFIG_KEY = "ARTEMIS_RTORRENT"
 HASH = re.compile("[A-Fa-f0-9]{40}")
 METHODS = {"pause": "d.stop", "resume": "d.start"}
 FIELDS = (
@@ -29,7 +29,7 @@ class TorrentError(Exception):
 
 
 def connection() -> tuple[str, str, str, str]:
-    raw = protected_service_secret(SECRET)
+    raw = protected_service_secret(CONFIG_KEY)
     if not raw:
         raise TorrentError("Falta configurar rTorrent en OpenBao.")
     endpoint, user, password, revision = json.loads(raw)

@@ -9,6 +9,7 @@ from typing import Any
 
 from app.application.substack_chat import editorial_notice
 from app.domain.context_builder import ContextInput, ContextSettings
+from app.domain.meta_skills import meta_skills
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.context_store import ContextStore
 from app.infrastructure.memory_manager import MemoryManager
@@ -45,6 +46,21 @@ def propose_core(original: str, maximum: int = 150) -> str:
         truncated = original.encode()[:limit].decode(errors="ignore")
         return truncated.rsplit(" ", 1)[0] or truncated
     return " ".join(chosen)
+
+
+def behavior(instructions: str, allowed: list[str], daily: int | None, identity: str) -> str:
+    if identity:
+        instructions = instructions.removeprefix("Eres el asistente de Artemis. ")
+    return (
+        instructions + "\nAl describir tus capacidades incluye las meta-habilidades. "
+        "Su estado actual prevalece sobre el historial. No son comandos adicionales.\n"
+        + meta_skills(allowed, daily) + ("\n" + identity if identity else "")
+    )
+
+
+def recall_allowed(settings: dict[str, ContextSettings]) -> bool:
+    return all(s.semantic_memory and s.max_memories and s.components["memory"].enabled
+               and s.components["memory"].recovery != "never" for s in settings.values())
 
 
 class ContextSource:
@@ -129,6 +145,11 @@ class ContextSource:
                 spare -= options.safety_margin + 512
                 effective["safety_margin"] += min(overhead, max(0, spare), 3000)
             runtime_settings[provider] = effective
+        if not context.get("behavior_included"):
+            allowed = context.get("allowed", [s["capability"] for s in context["skills"]])
+            instructions = behavior(
+                instructions, allowed, context.get("daily"), context.get("identity", ""),
+            )
         inventory = ", ".join(context.get(
             "assigned_skills", [skill["capability"] for skill in context["skills"]],
         ))

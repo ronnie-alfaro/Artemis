@@ -150,7 +150,7 @@ class InteractionMemory:
     def selected(cls, message: IncomingMessage) -> list[tuple[str, str, str]]:
         if not cls.enabled_for(message) or _private(message.content):
             return []
-        items = []
+        items: list[tuple[str, str, str]] = []
         # Split sentences and coordinated preferences while keeping the user's own wording.
         parts = re.split(
             r"(?<=[.!?;])\s+|\n+|(?:,\s*| y +)(?=(?:no me |prefiero |mejor dime |"

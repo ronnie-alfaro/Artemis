@@ -15,9 +15,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.browser import browser_result_observed
 from app.application.channels import ChannelController
-from app.application.context_builder import ContextSource, redact
+from app.application.context_builder import ContextSource, behavior, recall_allowed, redact
 from app.application.conversation import _COMMAND_CONFIRM, _CONFIRM
 from app.application.github_sync import is_sync_command
+from app.application.identity import IdentityEngine
 from app.application.interaction_memory import InteractionMemory
 from app.application.iteration import is_iteration_command
 from app.application.substack_chat import (
@@ -33,7 +34,7 @@ from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import catalog_has_query
 from app.domain.image_reply import IMAGE_REPLY_CAPABILITY, IMAGE_REPLY_SKILL, ImageReply
-from app.domain.meta_skills import ScheduleLookup, meta_skills
+from app.domain.meta_skills import ScheduleLookup
 from app.domain.models import (
     Channel,
     ChatResponse,
@@ -152,6 +153,7 @@ class RustBridge:
         self.client = httpx.AsyncClient(timeout=415, trust_env=False)
         self.controllers = controllers
         self.runtime_for = runtime_for
+        self.identity: IdentityEngine | None = None
         self.schedule_lookup: ScheduleLookup | None = None
         self.substack_chat: SubstackChat | None = None
         self.handle = handle
@@ -291,14 +293,30 @@ class RustBridge:
         daily = None
         if self.schedule_lookup and runtime:
             daily = await self.schedule_lookup(row["channel"], row["bot"], row["conversation"])
-        base = (
-            INSTRUCTIONS + "\nAl describir tus capacidades incluye las meta-habilidades. "
-            "Su estado actual prevalece sobre el historial. No son comandos adicionales.\n"
-            + meta_skills(allowed, daily)
-        )
+        order = await self.store.providers(row["channel"], row["bot"])
+        settings: dict[str, ContextSettings] = {}
+        store = self.context_source.store if self.context_source else None
+        if store and order:
+            try:
+                settings = await store.effective(f"agent:{row['channel']}:{row['bot']}", order)
+            except (asyncpg.PostgresError, ValidationError):
+                logger.warning("Configuración del Context Builder no disponible")
+                await self.store.finish(row, BASIC, None)
+                return
+        identity = ""
+        learn = MEMORY_CAPABILITY in allowed
+        if self.identity:
+            if row["channel"] == "web":
+                primary = self.controllers.get("whatsapp")
+                learn = bool(primary and primary.runtime
+                             and MEMORY_CAPABILITY in await primary.runtime.capabilities())
+            learn = learn and recall_allowed(settings)
+            identity = await self.identity.context(
+                row["channel"], row["bot"], row["conversation"], payload["text"], learn,
+            )
+        base = behavior(INSTRUCTIONS, allowed, daily, identity)
         notice = editorial_notice(skills)
         instructions = f"{base}\n{notice}" if notice else base
-        order = await self.store.providers(row["channel"], row["bot"])
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
         actions_remaining = 4 - len(observations)
@@ -318,11 +336,9 @@ class RustBridge:
             "actions_remaining": actions_remaining,
         }
         outcome = Outcome()
-        settings: dict[str, ContextSettings] = {}
-        store = self.context_source.store if self.context_source else None
         if store and order:
             try:
-                settings = await store.effective(f"agent:{row['channel']}:{row['bot']}", order)
+                context["behavior_included"] = True
                 outcome = await self._context_decision(
                     row, context, request, payload, settings, base,
                 )
@@ -348,6 +364,8 @@ class RustBridge:
                     and not browser_result_observed([item])
                 ],
             )
+            if self.identity and learn and not observations and not payload["image_context"]:
+                await self.identity.observe(row, payload["text"], reply)
         else:
             results = "\n\n".join(
                 item["result"] for item in observations

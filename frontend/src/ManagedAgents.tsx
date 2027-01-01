@@ -1,3 +1,4 @@
+import { Identity } from "./Identity";
 import { Autonomy } from "./Autonomy";
 import { useEffect, useRef, useState } from "react";
 import { AgentSkillsEditor, type AgentChannel } from "./Agents";
@@ -127,7 +128,7 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
   const [wizard, setWizard] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
-  const [tab, setTab] = useState<"skills" | "channels">("skills");
+  const [tab, setTab] = useState<"skills" | "channels" | "identity">("skills");
   const [bridgeRevision, setBridgeRevision] = useState(0);
   const reload = () => setRevision(value => value + 1);
 
@@ -259,7 +260,12 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
     <PageHeader title="PERSONA" description="Edita la identidad, el retrato y la personalidad de cada agente."/>
     {loading}{error}
     {selector && <section className="panel managed-agent-controls">{selector}</section>}
-    {selected && <PersonaEditor key={selected.id} agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
+    {selected && <div className="agent-switch" role="group" aria-label="Personalidad">
+      <button aria-pressed={tab !== "identity"} onClick={() => setTab("skills")}>Persona de origen</button>
+      <button aria-pressed={tab === "identity"} onClick={() => setTab("identity")}>Identidad evolutiva</button>
+    </div>}
+    {selected && tab === "identity" && <Identity key={selected.id} agent={selected.id} apiFetch={apiFetch}/>}
+    {selected && tab !== "identity" && <PersonaEditor key={selected.id} agentId={selected.id} label={selected.name} onSaved={reload} mascot={mascot}/>}
   </>;
 
   return <div className="home-dashboard agents-dashboard">
@@ -313,9 +319,11 @@ export function ManagedAgents({ mode = "agents", agentId, channel, onSelectAgent
         </header>
         <div className="agent-switch" role="group" aria-label="Configuración del agente">
           <button aria-pressed={tab === "skills"} onClick={() => setTab("skills")}><Icon name="skills" size={17}/>Habilidades</button>
+          <button aria-pressed={tab === "identity"} onClick={() => setTab("identity")}>Identidad evolutiva</button>
           <button aria-pressed={tab === "channels"} onClick={() => setTab("channels")}><Icon name="channels" size={17}/>Canales</button>
         </div>
       </section>
+      {tab === "identity" && <Identity key={selected.id} agent={selected.id} apiFetch={apiFetch}/>}
       {tab === "skills" && <Autonomy apiFetch={apiFetch} key={selected.id + "-autonomy"} agent={selected.id}/>}
       {tab === "skills" && <AgentSkillsEditor key={selected.id} agentName={selected.name}
         apiFetch={apiFetch} endpoint={`${endpoint}/${selected.id}/skills`} available={directory.available_capabilities}/>}

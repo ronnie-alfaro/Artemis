@@ -9,11 +9,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.api.conversation_bridge import ProviderId, bridge_for, current_bot
 from app.api.operator_auth import require_persona_owner
-from app.application.context_builder import ContextSource
+from app.application.context_builder import ContextSource, recall_allowed
 from app.application.rust_bridge import INSTRUCTIONS, RustBridge
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.domain.context_builder import ContextSettings
 from app.domain.models import Channel, IncomingMessage
+from app.domain.skills import MEMORY_CAPABILITY
 from app.domain.whatsapp import DEFAULT_PERSONA
 from app.infrastructure.service_secrets import service_secret
 
@@ -153,7 +154,8 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
     conversation_agent = request.app.state.orchestrator.registry.get("conversation")
     message = IncomingMessage(channel=Channel(name=value.channel),
                               conversation_id=row["conversation"], content=value.message)
-    catalog = await conversation_agent.catalog_for(message, await runtime.capabilities())
+    allowed = await runtime.capabilities()
+    catalog = await conversation_agent.catalog_for(message, allowed)
     profile = await runtime.persona_profile()
     context = {
         "persona": profile.persona or DEFAULT_PERSONA, "persona_core": profile.core,
@@ -167,6 +169,14 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
             for item in bridge.pending_approvals(value.conversation)
         ]
     settings = await source.store.effective(f"agent:{value.channel}:{bot}", [value.provider])
+    context["allowed"] = allowed
+    if bridge.schedule_lookup:
+        context["daily"] = await bridge.schedule_lookup(value.channel, bot, row["conversation"])
+    if bridge.identity:
+        context["identity"] = await bridge.identity.context(
+            value.channel, bot, row["conversation"], value.message,
+            MEMORY_CAPABILITY in allowed and recall_allowed(settings),
+        )
     payload, revision, _ = await source.prepare(row, context, INSTRUCTIONS, settings, persist=False)
     try:
         response = await bridge.request(

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.application.agent_channels import AgentChannels
 from app.application.context_builder import redact
+from app.application.identity import IdentityEngine
 from app.application.interaction_memory import _private
 from app.application.rust_bridge import RustBridge
 from app.domain.curiosity import CAPABILITY as CURIOSITY
@@ -36,7 +37,9 @@ PROMPT = (
     "compromiso o interés vigente del usuario. Entrega un avance concreto, borrador, "
     "comparación o mejora útil por iniciativa propia. Explica brevemente qué lo motivó. "
     "Respeta cancelaciones y no repitas propuestas, ni temas ya resueltos. "
-    "Si hace falta investigar elige una sola lectura del catálogo, copiando capability "
+    "Si hay identidad, considera sus preguntas y opiniones provisionales, y omite si no "
+    "conviene interrumpir. Si hace falta investigar elige una sola lectura del catálogo, "
+    "copiando capability "
     "y command exactamente y dejando reply vacío. Si usas datos externos cita la fuente. "
     "No inventes hechos, reveles secretos ni afirmes acciones externas. "
     "Si no hay valor nuevo responde OMITIR: motivo breve. Devuelve solo JSON con "
@@ -64,7 +67,9 @@ def repeated(work: str, prior: str) -> bool:
 class Autonomy:
     def __init__(self, directory: PostgresAgentDirectory, channels: AgentChannels,
                  bridge: RustBridge,
-                 queries: Callable[[str, UUID], Awaitable[list[str]]] | None = None) -> None:
+                 queries: Callable[[str, UUID], Awaitable[list[str]]] | None = None,
+                 identity: IdentityEngine | None = None) -> None:
+        self.identity = identity
         self.queries = queries
         self.directory = directory
         self.channels = channels
@@ -220,6 +225,11 @@ class Autonomy:
             historial=history, recuerdos=memories, anterior=row["previous"][:3000],
             avances=recent, persona=profile.persona, fecha=now.isoformat(), catalogo=catalog,
         )
+        if self.identity:
+            context["identidad"] = await self.identity.context(
+                channel, bot, chat, history[-1]["message"] if history else "Intereses",
+                MEMORY_CAPABILITY in allowed, autonomous=True,
+            )
         providers = await self.bridge.store.providers(channel, bot)
         for _ in range(2):
             outcome = await self.bridge._decide({
@@ -259,7 +269,7 @@ class Autonomy:
         idea = bool(re.match(r"^OMITIR\b", work, re.I) or any(
             repeated(work, old) for old in prior
         ))
-        if idea:
+        if idea and not context.get("identidad"):
             context.pop("catalogo")
             alternative = await self.bridge._decide({
                 "providers": providers,

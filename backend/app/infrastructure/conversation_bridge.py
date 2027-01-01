@@ -201,7 +201,7 @@ class BridgeStore:
             result, voice_mode)
 
     async def web_chats(self, owner: str) -> list[asyncpg.Record]:
-        return await self.pool.fetch("""
+        rows: list[asyncpg.Record] = await self.pool.fetch("""
             SELECT id, title, created, preview, pending FROM (
                 SELECT DISTINCT ON (conversation) conversation AS id, ordinal,
                        first_value(left(payload->>'text', 80)) OVER (
@@ -214,17 +214,19 @@ class BridgeStore:
                 ORDER BY conversation, ordinal DESC
             ) AS chats ORDER BY ordinal DESC
         """, owner)
+        return rows
 
     async def web_messages(
         self, owner: str, conversation: UUID, before: int | None,
     ) -> list[asyncpg.Record]:
-        return await self.pool.fetch("""
+        rows: list[asyncpg.Record] = await self.pool.fetch("""
             SELECT id, ordinal, created_at AS created, payload->>'text' AS text,
                    reply, phase <> 'done' AS pending, voice_mode
             FROM bridge_turns WHERE channel='web' AND bot=$1 AND conversation=$2
                 AND ($3::bigint IS NULL OR ordinal < $3)
             ORDER BY ordinal DESC LIMIT 51
         """, owner, conversation, before)
+        return rows
 
     async def web_turn(self, owner: str, turn_id: UUID) -> asyncpg.Record | None:
         return await self.pool.fetchrow("""

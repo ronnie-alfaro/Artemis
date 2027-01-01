@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from app.agents.browser import browser_result_observed
 from app.application.antigravity import AntigravityJob, AntigravityQueue
 from app.application.approvals import ApprovalStore
+from app.application.identity import IdentityEngine
 from app.application.registry import AgentRegistry
 from app.application.substack_chat import (
     BROWSER_HELP,
@@ -74,6 +75,7 @@ class ConversationAgent:
     ) -> None:
         self.queue, self.registry, self.approvals = queue, registry, approvals
         self.learned_queries: Callable[[str, UUID], Awaitable[list[str]]] | None = None
+        self.identity: IdentityEngine | None = None
         self.bridge_store: BridgeStore | None = None
         self.substack_chat: SubstackChat | None = None
         self.bridge_enabled: Callable[[], Awaitable[bool]] | None = None
@@ -151,6 +153,12 @@ class ConversationAgent:
                     metadata={"execution_id": str(request.execution_id), "deferred": "true"},
                 ))
             persona = message.channel.assistant_persona or DEFAULT_PERSONA
+            if self.identity and message.channel.agent_name:
+                persona += "\n" + await self.identity.context(
+                    message.channel.name, message.channel.agent_name,
+                    message.conversation_id, message.content,
+                    MEMORY_CAPABILITY in message.channel.allowed_capabilities,
+                )
             persona += "\n" + meta_skills(message.channel.allowed_capabilities)
             if message.channel.name == "whatsapp":
                 persona += "\n\n" + VOICE_INSTRUCTIONS

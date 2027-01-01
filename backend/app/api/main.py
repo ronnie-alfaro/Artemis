@@ -71,6 +71,7 @@ from app.application.autonomy import Autonomy
 from app.application.channels import ChannelController
 from app.application.codex import CodexDeliveryWorker, CodexQueue
 from app.application.conversation import ConversationAgent, ConversationSkillWorker
+from app.application.identity import IdentityEngine
 from app.application.image_ingestion import ImageIngestion
 from app.application.interaction_memory import InteractionMemory
 from app.application.literary import LiteraryWorkshop, ProjectQuery, SaveManuscript
@@ -153,6 +154,7 @@ from app.infrastructure.config_cipher import ConfigurationEncryptionError, confi
 from app.infrastructure.conversation_bridge import BridgeStore
 from app.infrastructure.curiosity import PostgresExplorationStore
 from app.infrastructure.database_config import configured_database_url
+from app.infrastructure.identity import Identities
 from app.infrastructure.karakeep_config import PostgresKarakeepConfigurationStore
 from app.infrastructure.karakeep_http import HttpKarakeepClient
 from app.infrastructure.karakeep_unconfigured import UnconfiguredKarakeepClient
@@ -600,6 +602,13 @@ def create_app() -> FastAPI:
             orchestrator.defer_skill = bridge_store.enqueue_skill
             if orchestrator.skill_sessions:
                 orchestrator.skill_sessions.bridge_commands = bridge.enabled
+        identity_worker = None
+        if directory:
+            identity = IdentityEngine(Identities(directory), bridge)
+            conversation_agent.identity = identity
+            if bridge:
+                bridge.identity = identity
+                identity_worker = asyncio.create_task(identity.run())
         app.state.conversation_bridge = bridge
         for controller in (runtime, telegram):
             await controller.start()
@@ -667,6 +676,7 @@ def create_app() -> FastAPI:
         if directory and bridge:
             app.state.autonomy = Autonomy(
                 directory, agent_channels, bridge, conversation_agent.learned_queries,
+                bridge.identity,
             )
             bridge.schedule_lookup = app.state.autonomy.daily_for_chat
             if orchestrator.skill_sessions:
@@ -675,6 +685,9 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
+            if identity_worker:
+                identity_worker.cancel()
+                await asyncio.gather(identity_worker, return_exceptions=True)
             if autonomy_worker:
                 autonomy_worker.cancel()
                 await asyncio.gather(autonomy_worker, return_exceptions=True)

@@ -23,7 +23,7 @@ class AntigravityJob(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
     mode: Literal["chat", "tool", "assistant"] = "chat"
     status: Literal["queued", "running", "waiting_skill", "completed", "failed"] = "queued"
-    persona: str = Field(default="", max_length=9000)
+    persona: str = Field(default="", max_length=13000)
     greeting: str = Field(default="", max_length=1024)
     agent_name: str | None = None
     skills: list[dict[str, str]] = Field(default_factory=list)

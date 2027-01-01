@@ -17,6 +17,7 @@ from app.application.persona_portrait import MAX_UPLOAD_BYTES, normalize_portrai
 from app.domain.channels import ChannelConnection, Provider
 from app.domain.whatsapp import AgentPersona, PersonaUpdate
 from app.infrastructure.agent_directory import PostgresAgentDirectory
+from app.infrastructure.identity import Edit, Identities
 
 
 class CreateAgent(BaseModel):
@@ -163,6 +164,16 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
         return {"provider": provider, "connection_name": settings.agent_name,
                 "agent_id": str(agent_id), "enabled": settings.enabled,
                 "running": controller.status().running}
+
+    @app.get("/api/v1/agent-directory/{agent_id}/identity")
+    async def identity(request: Request, agent_id: UUID) -> dict[str, Any]:
+        return await Identities(await owned(request, agent_id)).view(agent_id)
+
+    @app.put("/api/v1/agent-directory/{agent_id}/identity")
+    async def update_identity(request: Request, agent_id: UUID, payload: Edit) -> dict[str, Any]:
+        identities = Identities(await owned(request, agent_id))
+        await identities.edit(agent_id, payload)
+        return await identities.view(agent_id)
 
     @app.get("/api/v1/agent-directory/{agent_id}/persona", response_model=AgentPersona)
     async def get_persona(request: Request, agent_id: UUID) -> AgentPersona:
