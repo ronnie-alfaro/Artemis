@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from app.application.interaction_memory import _private
+from app.domain import introspection
 from app.domain.identity import TRAITS, Identity, Reflection
 from app.domain.models import utcnow
 from app.domain.skills import MEMORY_CAPABILITY
@@ -125,8 +126,34 @@ class IdentityEngine:
             return await self.store.get(row["agent_id"])
         return row
 
+    async def _inspect(self, row: Any, config: Identity, chat: str, command: str,
+                       memory: bool) -> str:
+        query = introspection.QUERIES.get(command)
+        if not query:
+            return "Consulta de introspección desconocida."
+        history: list[dict[str, Any]] = []
+        if query.needs_history:
+            raw = await self.store.pool.fetchval(
+                "SELECT history FROM agent_identity WHERE agent_id=$1 AND version=$2",
+                row["agent_id"], row["version"],
+            )
+            if raw is None:
+                return "La identidad cambió durante la lectura. Historial no disponible."
+            history = json.loads(raw)
+        events = None
+        if memory:
+            events = [e for e in json.loads(row["journal"]) if e["scope"] == chat]
+        snapshot = introspection.Snapshot(
+            config, Identity.model_validate_json(row["initial"]), events, history,
+        )
+        report = {"consulta": command, "versión": row["version"], **query.project(snapshot)}
+        return introspection.GUIDANCE + "\n" + json.dumps(
+            report, ensure_ascii=False, separators=(",", ":"),
+        )
+
     async def context(self, channel: str, bot: str, chat: UUID, text: str,
-                      memory: bool = False, *, autonomous: bool = False) -> str:
+                      memory: bool = False, *, autonomous: bool = False,
+                      inspection: str | None = None) -> str:
         try:
             row = await self.lookup(channel, bot)
             if not row:
@@ -135,10 +162,20 @@ class IdentityEngine:
             core = config.core()
             if autonomous and config.initiative != "actuar":
                 return ""
-            if not core or not memory or _private(text):
+            if not core:
+                return ""
+            chat_key = f"{channel}:{bot}:{chat}"
+            memory = memory and not _private(text)
+            if not autonomous:
+                if inspection is None:
+                    inspection = introspection.automatic_query(text)
+                if inspection:
+                    return core + "\n" + await self._inspect(
+                        row, config, chat_key, inspection, memory,
+                    )
+            if not memory:
                 return core
             journal = json.loads(row["journal"])
-            chat_key = f"{channel}:{bot}:{chat}"
             focus = self_question(text) if not autonomous else ""
             if focus:
                 core += (

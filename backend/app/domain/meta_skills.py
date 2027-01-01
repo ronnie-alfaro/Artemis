@@ -23,6 +23,8 @@ def meta_skills(allowed: list[str], daily: int | None = None) -> str:
     return (
         "Meta-habilidades de Artemis\n"
         "• Conversación natural está integrada.\n"
+        "• Introspección consulta la identidad activa, sus rasgos, límites y evolución. "
+        "Solo lectura. Experiencias y propuestas del chat requieren Memoria.\n"
         "• Autonomía está integrada y no requiere asignación. "
         f"{schedule} Retoma proyectos aunque no haya mensajes nuevos, propone mejoras "
         "y consulta fuentes de lectura autorizadas. Solo avisa si aporta algo concreto. "

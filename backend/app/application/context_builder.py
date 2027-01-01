@@ -53,7 +53,7 @@ def behavior(instructions: str, allowed: list[str], daily: int | None, identity:
         instructions = instructions.removeprefix("Eres el asistente de Artemis. ")
     return (
         instructions + "\nAl describir tus capacidades incluye las meta-habilidades. "
-        "Su estado actual prevalece sobre el historial. No son comandos adicionales.\n"
+        "El estado actual prevalece. Ejecuta solo contratos del catálogo.\n"
         + meta_skills(allowed, daily) + ("\n" + identity if identity else "")
     )
 

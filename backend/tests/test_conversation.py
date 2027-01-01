@@ -343,11 +343,13 @@ async def test_meta_help_reads_only_current_schedule(tmp_path, monkeypatch):
         return 5 if chat == bot.conversation else 0
 
     orchestrator.skill_sessions.schedule_lookup = lookup
-    for text in ("ayuda autonomía", "meta-habilidades", "utiliza autonomia"):
+    for text in ("ayuda autonomía", "meta-habilidades", "utiliza autonomia",
+                 "ayuda introspección"):
         response = await orchestrator.handle(IncomingMessage(
             conversation_id=bot.conversation, channel=channel, content=text,
         ))
         assert "5 revisiones diarias" in response.message.content
+        assert "Introspección" in response.message.content
         assert "Curiosidad está sin permiso" in response.message.content
         assert not response.message.deferred
     other = await orchestrator.handle(IncomingMessage(
@@ -387,3 +389,18 @@ async def test_meta_skills_are_context_only(tmp_path, monkeypatch, optimized):
         assert request["capabilities"] == []
     finally:
         await bridge.client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_introspection_in_alternative_queue_disables_other_skills(tmp_path, monkeypatch):
+    orchestrator, bot, channel, _, _ = setup(tmp_path, monkeypatch)
+    conversation = orchestrator.registry.get("conversation")
+    conversation.identity = SimpleNamespace(context=AsyncMock(return_value="Perfil consultado"))
+    response = await orchestrator.handle(IncomingMessage(
+        conversation_id=bot.conversation, channel=channel,
+        content="¿Estás conforme con tu personalidad actual?",
+    ))
+    assert response.message.deferred
+    job = orchestrator.antigravity_queue.recent()[0]
+    assert "Perfil consultado" in job.persona and not job.skills
+    assert conversation.identity.context.await_args.kwargs["inspection"] == "balance"

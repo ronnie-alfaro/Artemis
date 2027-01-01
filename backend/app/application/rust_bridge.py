@@ -29,6 +29,7 @@ from app.application.substack_chat import (
 )
 from app.application.whatsapp import WhatsAppAgentRuntime
 from app.application.whatsapp_formatting import whatsapp_chunks
+from app.domain import introspection
 from app.domain.chart_reply import CHART_CAPABILITY, CHART_SKILL, ChartReply, chart_requested
 from app.domain.context_builder import ContextSettings
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
@@ -303,6 +304,14 @@ class RustBridge:
                 logger.warning("Configuración del Context Builder no disponible")
                 await self.store.finish(row, BASIC, None)
                 return
+        # Only the command survives the checkpoint. Re-read scope and permissions
+        # before providing any data, even after a restart or a channel reassignment.
+        inspecting = ""
+        if not observations and self.identity:
+            inspecting = introspection.automatic_query(payload["text"])
+        elif observations and observations[0]["capability"] == introspection.CAPABILITY:
+            inspecting = observations[0]["result"]
+            observations = []
         identity = ""
         learn = MEMORY_CAPABILITY in allowed
         if self.identity:
@@ -313,13 +322,21 @@ class RustBridge:
             learn = learn and recall_allowed(settings)
             identity = await self.identity.context(
                 row["channel"], row["bot"], row["conversation"], payload["text"], learn,
+                inspection=inspecting,
             )
+        if inspecting:
+            skills = []
+            if not identity:
+                identity = "Introspección no disponible. No inventes datos de identidad."
+        elif identity and not observations:
+            skills.append(introspection.SKILL)
+            assigned_skills.append(introspection.CAPABILITY)
         base = behavior(INSTRUCTIONS, allowed, daily, identity)
         notice = editorial_notice(skills)
         instructions = f"{base}\n{notice}" if notice else base
         if row["provider"] in order:
             order = [row["provider"], *(other for other in order if other != row["provider"])]
-        actions_remaining = 4 - len(observations)
+        actions_remaining = 0 if inspecting else 4 - len(observations)
         context = {
             "persona_core": payload.get("persona_core"),
             "persona": payload["persona"], "greeting": payload["greeting"], "skills": skills,
@@ -347,12 +364,24 @@ class RustBridge:
         else:
             outcome = await self._decide(request)
         decision, provider = outcome.decision, outcome.provider
-        if decision and decision.capability:
+        if decision and decision.capability == introspection.CAPABILITY:
+            command = introspection.normalize(decision.command)
+            if (introspection.SKILL not in skills or command not in introspection.QUERIES
+                    or inspecting or observations):
+                await self.store.finish(row, "Esa consulta de identidad no está disponible.",
+                                        provider)
+                return
+            await self.store.checkpoint(row, "model", provider=provider, observations=[
+                {"capability": introspection.CAPABILITY, "result": command},
+            ])
+        elif decision and decision.capability and inspecting:
+            await self.store.finish(row, "La introspección es de solo lectura.", provider)
+        elif decision and decision.capability:
             await self.store.checkpoint(
                 row, "skill", decision=decision.model_dump(), provider=provider,
             )
         elif decision:
-            if row["channel"] == "web" and provider and provider in settings:
+            if not inspecting and row["channel"] == "web" and provider and provider in settings:
                 await self._remember_web(row, payload, settings[provider])
             reply, mode = voice_reply(decision.reply)
             await self.store.finish(
@@ -364,7 +393,8 @@ class RustBridge:
                     and not browser_result_observed([item])
                 ],
             )
-            if self.identity and learn and not observations and not payload["image_context"]:
+            if (self.identity and learn and not inspecting and not observations
+                    and not payload["image_context"]):
                 await self.identity.observe(row, payload["text"], reply)
         else:
             results = "\n\n".join(

@@ -200,7 +200,24 @@ async def test_identity_postgres_and_memory():
         assert "hipótesis" not in await engine.context("telegram", "test", uuid4(), text, True)
         assert "hipótesis" not in await engine.context("telegram", "test", chat, text, False)
         assert memory.context_memories(f"identity:{agent}:test", "telegram", str(chat), text, 1)
+        pending = await engine.context("telegram", "test", chat, "¿Tus propuestas pendientes?",
+                                       True)
+        assert "hipótesis 1" in pending and "hipótesis 0" not in pending
+        assert "Quiero investigar" not in pending
+        assert (await store.view(agent))["version"] == 4
         await store.edit(agent, Edit(action="approve", version=4, event=str(event)))
+        history = await engine.context("telegram", "test", chat, "Historial de tu identidad")
+        report = json.loads(history.rsplit("\n", 1)[-1])
+        assert report["consulta"] == "historial"
+        versions = report["últimas_versiones"]
+        assert versions[0]["origen"] == "aprobación"
+        assert versions[0]["mayores_variaciones"] == {"Iniciativa": 2}
+        assert versions[-1]["origen"] == "manual"
+        # Instructions mention hypotheses. No diary text belongs in the history data.
+        serialized = json.dumps(report, ensure_ascii=False)
+        for entry in view["journal"]:
+            assert entry["note"] not in serialized
+            assert entry["evidence"] not in serialized
         assert (await store.view(agent))["changes"] == {"Iniciativa": 2}
         portrait = await engine.context("telegram", "test", chat, "¿Cómo has cambiado?", True)
         assert "Iniciativa 65 → 67" in portrait

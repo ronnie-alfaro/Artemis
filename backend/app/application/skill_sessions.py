@@ -126,8 +126,8 @@ class SkillSessionRouter:
             return message, {}
         if re.fullmatch(
             r"/?(?:(?:ayuda|help|utiliza|usar|usa|estado de) +)?"
-            r"(?:meta[- ]?habilidad(?:es)?(?: +(?:de +)?autonom[ií]a)?|"
-            r"autonom[ií]a|conversaci[oó]n natural)",
+            r"(?:meta[- ]?habilidad(?:es)?(?: +(?:de +)?(?:autonom[ií]a|introspecci[oó]n))?|"
+            r"autonom[ií]a|introspecci[oó]n|conversaci[oó]n natural)",
             message.content.strip(" ¿?¡!."), re.I,
         ):
             return self._status(message, await self._meta(message))

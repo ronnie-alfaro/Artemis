@@ -12,6 +12,7 @@ from app.api.operator_auth import require_persona_owner
 from app.application.context_builder import ContextSource, recall_allowed
 from app.application.rust_bridge import INSTRUCTIONS, RustBridge
 from app.application.whatsapp import WhatsAppAgentRuntime
+from app.domain import introspection
 from app.domain.context_builder import ContextSettings
 from app.domain.models import Channel, IncomingMessage
 from app.domain.skills import MEMORY_CAPABILITY
@@ -177,6 +178,14 @@ async def simulate(value: Simulation, request: Request) -> dict[str, Any]:
             value.channel, bot, row["conversation"], value.message,
             MEMORY_CAPABILITY in allowed and recall_allowed(settings),
         )
+        if introspection.automatic_query(value.message):
+            context["assigned_skills"] = [s["capability"] for s in catalog]
+            context["skills"] = []
+            context["actions_remaining"] = 0
+            if not context["identity"]:
+                context["identity"] = "Introspección no disponible. No inventes datos de identidad."
+        elif context["identity"]:
+            catalog.append(introspection.SKILL)
     payload, revision, _ = await source.prepare(row, context, INSTRUCTIONS, settings, persist=False)
     try:
         response = await bridge.request(

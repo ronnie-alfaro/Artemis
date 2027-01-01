@@ -86,3 +86,13 @@ it("finds tasks across sections, clears empty results and restores each selectio
   fireEvent.click(screen.getByRole("button", { name: "Meta-habilidades" }));
   expect(screen.getByRole("heading", { name: "Conversación natural" })).toBeTruthy();
 });
+
+it("encuentra Introspección por tarea y explica los límites de la consulta", () => {
+  render(<Skills apiFetch={async () => new Response(null, { status: 404 })}/>);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "rasgos personalidad" } });
+  fireEvent.click(screen.getByRole("button", { name: /Introspección/ }));
+  expect(screen.getByRole("heading", { name: "Introspección" })).toBeTruthy();
+  expect(screen.getByText(/La consulta es de solo lectura/)).toBeTruthy();
+  expect(screen.getByText(/Qué características tuyas han evolucionado/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Meta-habilidades" }).getAttribute("aria-pressed")).toBe("true");
+});

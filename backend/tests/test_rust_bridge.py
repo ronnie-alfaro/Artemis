@@ -216,3 +216,47 @@ async def test_summary_is_incremental_and_scoped():
         await store.pool.execute("DELETE FROM bridge_context_summary WHERE bot=$1", bot)
         await store.pool.execute("DELETE FROM bridge_turns WHERE bot=$1", bot)
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_identity_inspection_reaches_rust_and_resumes_read_only():
+    assert DSN and BRIDGE
+    from app.application.identity import IdentityEngine
+    from app.domain.identity import Identity
+
+    store = BridgeStore(DSN)
+    await store.start()
+    turn, conversation = uuid4(), uuid4()
+    bot = f"test-{conversation}"
+    scope = f"agent:telegram:{bot}"
+    runtime = SimpleNamespace(status=lambda: SimpleNamespace(agent_name=bot),
+                              capabilities=AsyncMock(return_value=[]))
+    bridge = RustBridge(store, BRIDGE, {"telegram": SimpleNamespace(runtime=runtime)},
+                        AsyncMock(), lambda *_: [])
+    config = Identity.seed("Soy curiosa").model_dump_json()
+    bridge.identity = IdentityEngine(None, bridge)
+    bridge.identity.lookup = AsyncMock(return_value=dict(
+        agent_id=uuid4(), config=config, initial=config, version=2, journal="[]",
+    ))
+    try:
+        await store.context.save(scope, {"enabled": True, "semantic_memory": False})
+        await store.save_providers("telegram", bot, ["introspection"])
+        await store.enqueue(turn, "telegram", bot, conversation, {
+            "text": "¿En qué rango se mueve tu curiosidad?", "image_context": "",
+            "persona": "Soy Artemis", "greeting": "", "approval_ids": [], "skills": [],
+        })
+        assert await bridge.process_model()
+        row = await store.pool.fetchrow("SELECT phase, observations FROM bridge_turns WHERE id=$1",
+                                        turn)
+        assert row["phase"] == "model" and "limites" in row["observations"]
+        assert await bridge.process_model()
+        row = await store.pool.fetchrow("SELECT * FROM bridge_turns WHERE id=$1", turn)
+        assert row["phase"] == "done" and row["reply"] == "Curiosidad limitada a 20–95."
+        assert row["observations"] == row["context_results"] == "[]"
+        bridge.handle.assert_not_awaited()
+    finally:
+        await store.pool.execute("DELETE FROM bridge_turns WHERE bot=$1", bot)
+        await store.pool.execute("DELETE FROM bridge_bot_providers WHERE bot=$1", bot)
+        await store.pool.execute("DELETE FROM bridge_context_metrics WHERE bot=$1", bot)
+        await store.pool.execute("DELETE FROM bridge_context_config WHERE scope=$1", scope)
+        await bridge.close()

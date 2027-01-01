@@ -23,6 +23,7 @@ from app.application.substack_chat import (
 )
 from app.application.substack_chat import SKILL as SUBSTACK_SKILL
 from app.application.whatsapp import WhatsAppAgentRuntime
+from app.domain import introspection
 from app.domain.curiosity import CAPABILITY as CURIOSITY_CAPABILITY
 from app.domain.curiosity import LIST_COMMAND, catalog_has_query
 from app.domain.meta_skills import meta_skills
@@ -153,12 +154,18 @@ class ConversationAgent:
                     metadata={"execution_id": str(request.execution_id), "deferred": "true"},
                 ))
             persona = message.channel.assistant_persona or DEFAULT_PERSONA
+            inspection = ""
             if self.identity and message.channel.agent_name:
-                persona += "\n" + await self.identity.context(
+                inspection = introspection.automatic_query(message.content)
+                identity = await self.identity.context(
                     message.channel.name, message.channel.agent_name,
                     message.conversation_id, message.content,
                     MEMORY_CAPABILITY in message.channel.allowed_capabilities,
+                    inspection=inspection,
                 )
+                if inspection and not identity:
+                    identity = "Introspección no disponible. No inventes datos de identidad."
+                persona += "\n" + identity
             persona += "\n" + meta_skills(message.channel.allowed_capabilities)
             if message.channel.name == "whatsapp":
                 persona += "\n\n" + VOICE_INSTRUCTIONS
@@ -171,7 +178,9 @@ class ConversationAgent:
                 "assistant",
                 persona=persona,
                 agent_name=message.channel.agent_name,
-                skills=await self.catalog_for(message, message.channel.allowed_capabilities),
+                skills=[] if inspection else await self.catalog_for(
+                    message, message.channel.allowed_capabilities,
+                ),
                 greeting=message.channel.assistant_greeting or "",
                 audio_input=message.audio_input,
                 approval_ids=[

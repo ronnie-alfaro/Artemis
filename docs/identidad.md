@@ -25,3 +25,25 @@ Con Memoria habilitada, preguntas en español como «¿Qué te motiva?» o «¿Q
 **Solo observar** registra las propuestas y mantiene la programación existente de Autonomía. **Actuar con Autonomía** permite que una propuesta adelante una revisión cuando el chat coincide con el destino configurado, hay cuota disponible en las últimas 24 horas y pasó al menos una hora desde el último envío. La revisión puede optar por el silencio y solo consulta lecturas del catálogo autorizado. Identidad no otorga herramientas, modifica credenciales ni crea destinatarios.
 
 La configuración por propietario usa GET y PUT en `/api/v1/agent-directory/{agent_id}/identity`. PUT requiere la versión vigente y una acción entre `save`, `restore`, `approve` y `reject`. Las pruebas de persistencia usan `ARTEMIS_IDENTITY_TEST_DSN` con una base PostgreSQL de pruebas.
+
+## Meta-habilidad de introspección
+
+En **Habilidades → Meta-habilidades → Introspección** se muestran ejemplos. El módulo se habilita con Identidad. Artemis consulta datos internos de la personalidad vinculada al canal y no necesita acceso visual al panel. En web utiliza la personalidad principal vinculada y el diario de la conversación web.
+
+| Consulta | Ejemplo | Datos disponibles |
+|---|---|---|
+| `resumen` | ¿Puedes ver tu módulo de identidad? | Versión, perfil, pilares, iniciativas y presupuesto de reflexión |
+| `limites` | ¿Qué rasgos tienes fijos? | Valores, modos, rangos efectivos y pasos |
+| `evolucion` | ¿Qué características tuyas han evolucionado más? | Diferencias netas respecto al origen, incluidas las ediciones manuales |
+| `historial` | ¿Qué muestra tu historial de identidad? | Hasta 30 transiciones, su origen, fecha y los tres mayores ajustes de cada una |
+| `experiencias` | ¿Qué experiencias han influido en ti? | Reflexiones recientes y decisiones de este chat |
+| `pendientes` | ¿Tienes propuestas pendientes de identidad? | Ajustes todavía sujetos a aprobación en este chat |
+| `balance` | ¿Qué te gustaría cambiar de ti misma y por qué? | Perfil, diferencias, restricciones y experiencias para explicar una valoración |
+
+El diario contiene las últimas 40 entradas de la identidad. Se seleccionan hasta seis de la conversación actual. La consulta excluye citas textuales, identificadores y experiencias de otros chats. Sin permiso de Memoria, con recuperación desactivada en el puente o ante una petición de privacidad, solo se pueden consultar los datos generales. El resultado distingue la falta de acceso de un diario vacío. Las experiencias son interpretaciones y no prueban por sí mismas la causa de un cambio.
+
+Las preguntas directas reconocidas en español se resuelven con una lectura antes de generar la respuesta. En el puente conversacional, Artemis también puede elegir `identity.inspect` como primera acción. Solo se guarda temporalmente el nombre de la consulta. Al reanudar se verifican la identidad y el acceso a Memoria. La respuesta se genera sin más herramientas y no origina una reflexión automática. La ruta alternativa admite las preguntas directas. Ninguna consulta aprueba propuestas, cambia permisos ni modifica los rasgos.
+
+### Ampliar el catálogo
+
+En `backend/app/domain/introspection.py`, añade una entrada a `QUERIES` con una descripción, un patrón para preguntas normalizadas y una función que seleccione datos de `Snapshot`. Solo las consultas con `needs_history=True` cargan versiones anteriores. El catálogo y la validación del comando utilizan el mismo registro. Mantén la salida acotada y agrega pruebas de enrutamiento, privacidad y lectura en `backend/tests/test_introspection.py`. Artemis puede sugerir nuevas consultas durante la conversación. Incorporarlas requiere un cambio de código revisado.
