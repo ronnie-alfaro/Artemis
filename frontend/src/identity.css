@@ -20,3 +20,12 @@
 .identity article button {margin:6px 6px 0 0}
 @container (max-width:780px){.identity-trait {grid-template-columns:1fr 1fr}}
 @container (max-width:480px){.identity-trait {grid-template-columns:1fr}}
+.identity-portrait {min-width:0;padding:18px;background:var(--surface-raised);border:1px solid var(--line);border-radius:14px}
+.identity-portrait h3,.identity-portrait p {margin:0 0 10px}
+.identity-portrait label {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 6px}
+.identity-portrait select {max-width:100%}
+.identity-portrait ul {padding-left:20px;line-height:1.7}
+.identity-facets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));column-gap:18px;margin-top:12px}
+.identity-facets article {padding-bottom:4px}
+.identity-facets p {margin:6px 0;line-height:1.5}
+.identity-facets summary {color:var(--blue);font-size:13px;cursor:pointer}

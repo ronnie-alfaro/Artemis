@@ -12,6 +12,14 @@ Con Memoria habilitada, un turno de texto finalizado sin herramientas puede desp
 
 La reflexión debe incluir una cita literal del turno. Esta comprobación verifica procedencia, no la veracidad de la conclusión. La evolución necesita dos señales netas en el mismo sentido, tres si Continuidad alcanza 80. Una señal contraria reduce el contador. Los rasgos numéricos son comunes a la identidad. Las notas que recibe el modelo están separadas por canal, conexión y conversación. El propietario puede revisar las últimas 40 experiencias con su evidencia en el panel. El índice vectorial conserva reflexiones anteriores en un espacio propio por identidad y conexión. Se utilizan hasta tres notas en el contexto.
 
+## Autopercepción
+
+**¿Quién soy?** muestra el perfil guardado. La comparación con el origen incluye los cambios manuales y automáticos, ordenados por la magnitud de la diferencia. Al restaurar la configuración inicial desaparecen las diferencias, pero se conserva el diario.
+
+El selector de conversación separa las reflexiones de cada chat dentro de las 40 experiencias recientes. Cada tema muestra su nota más reciente, la fecha y una cita desplegable. Las citas nuevas indican si proceden del mensaje recibido, de la respuesta o de ambos. Las anteriores mantienen la etiqueta genérica. La motivación describe qué impulsa a Artemis y la aspiración indica qué quiere conseguir.
+
+Con Memoria habilitada, preguntas en español como «¿Qué te motiva?» o «¿Qué has aprendido?» seleccionan hasta tres reflexiones del tema en la conversación actual. «¿Cómo has cambiado?» combina hasta tres temas distintos con los tres mayores cambios de rasgos respecto al origen. Estos valores son comunes a la identidad. Las citas literales se reservan al panel y no se añaden al contexto de conversación. Si faltan notas, el contexto lo indica. La selección emplea patrones de texto y no requiere otra consulta al modelo.
+
 ## Iniciativas
 
 **Solo observar** registra las propuestas y mantiene la programación existente de Autonomía. **Actuar con Autonomía** permite que una propuesta adelante una revisión cuando el chat coincide con el destino configurado, hay cuota disponible en las últimas 24 horas y pasó al menos una hora desde el último envío. La revisión puede optar por el silencio y solo consulta lecturas del catálogo autorizado. Identidad no otorga herramientas, modifica credenciales ni crea destinatarios.

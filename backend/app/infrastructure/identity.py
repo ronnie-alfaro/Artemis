@@ -40,10 +40,12 @@ class Identities:
         row = await self.get(agent)
         config = Identity.model_validate_json(row["config"])
         profile = await self.directory.persona_for(self.directory.key(agent))
+        initial = Identity.model_validate_json(row["initial"])
         return dict(
+            changes=config.changes(initial),
             pillars={k: list(v) for k, v in PILLARS.items()}, version=row["version"],
             config=config, portrait=config.portrait(), seed=Identity.seed(profile.persona),
-            initial=json.loads(row["initial"]), journal=json.loads(row["journal"]),
+            initial=initial.model_dump(), journal=json.loads(row["journal"]),
             history=[{k: v for k, v in item.items() if k != "config"}
                      for item in json.loads(row["history"])],
         )

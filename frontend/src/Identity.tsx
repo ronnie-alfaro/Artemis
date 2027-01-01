@@ -4,15 +4,72 @@ import "./identity.css";
 type Trait = { value: number; low: number; high: number; sensitivity: number; mode: string };
 type Config = { enabled: boolean; initiative: string; daily: number; traits: Record<string, Trait> };
 type Experience = {
+  source?: "mensaje" | "respuesta" | "ambos";
   id: string; at: string; note: string; evidence: string; kind: string; pending: boolean;
   result: string; action: string; mode: string; review: boolean; scope: string;
 };
 type Profile = {
+  changes?: Record<string, number>;
   config: Config; initial: Config; seed: Config; portrait: string; version: number;
   pillars: Record<string, string[]>; journal: Experience[];
   history: { version: number; reason: string; at: string }[];
 };
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
+
+const dimensions: Record<string, string> = {
+  interés: "Qué me interesa", pregunta: "Qué me pregunto", motivación: "Qué me motiva",
+  aspiración: "A qué aspiro", opinión: "Qué pienso", límite: "Qué me cuesta",
+  aprendizaje: "Qué he aprendido",
+};
+
+function Evidence({ event }: { event: Experience }) {
+  const origin = event.source && {
+    mensaje: "Mensaje recibido", respuesta: "Respuesta de Artemis", ambos: "Mensaje y respuesta",
+  }[event.source];
+  return <small>{origin || "Cita del turno"} · «{event.evidence}»</small>;
+}
+
+function SelfPortrait({ profile }: { profile: Profile }) {
+  const [selected, setSelected] = useState("");
+  const scopes = [...new Set(profile.journal.map(e => e.scope))];
+  const scope = scopes.includes(selected) ? selected : scopes[0];
+  const local = profile.journal.filter(e => e.scope === scope);
+  const changes = Object.entries(profile.changes ?? {});
+  return <section className="identity-portrait" aria-label="Autopercepción">
+    <h3>¿Quién soy?</h3>
+    <p>{profile.portrait}</p>
+    {changes.length > 0 && <details>
+      <summary>Cambios desde el inicio · {changes.length}</summary>
+      <small>Comparación con la identidad inicial, incluidas las ediciones manuales.</small>
+      <ul>{changes.map(([name, delta]) => <li key={name}>
+        {name} · {profile.initial.traits[name].value} → {profile.config.traits[name].value}
+        <strong> ({delta > 0 ? "+" : ""}{delta})</strong>
+      </li>)}</ul>
+    </details>}
+    {scope ? <>
+      <label>Conversación
+        <select value={scope} onChange={e => setSelected(e.target.value)}>
+          {scopes.map(key => <option key={key} value={key}>
+            {key.split(":")[0]} · {key.slice(-8)}
+          </option>)}
+        </select>
+      </label>
+      <small>Última reflexión de cada tema en esta conversación. Abre la cita para revisar su origen.</small>
+      <div className="identity-facets">
+        {Object.entries(dimensions).map(([kind, title]) => {
+          const recent = local.find(e => e.kind === kind);
+          return recent && <article key={kind}>
+            <strong>{title}</strong>
+            <p>{recent.note}</p>
+            <details><summary>Ver cita · {new Date(recent.at).toLocaleDateString()}</summary>
+              <Evidence event={recent}/>
+            </details>
+          </article>;
+        })}
+      </div>
+    </> : <small>Aún no hay reflexiones registradas para describir mis experiencias.</small>}
+  </section>;
+}
 
 export function Identity({ agent, apiFetch }: { agent: string; apiFetch: Fetch }) {
   const url = "/api/v1/agent-directory/" + agent + "/identity";
@@ -79,10 +136,7 @@ export function Identity({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
       <label><input type="checkbox" checked={draft.enabled} disabled={busy}
         onChange={e => setDraft({ ...draft, enabled: e.target.checked })}/> Identidad activa</label>
     </header>
-    <div>
-      <p>{profile.portrait}</p>
-      {profile.journal.length > 0 && <small>Última reflexión · {profile.journal[0].note}</small>}
-    </div>
+    <SelfPortrait profile={profile}/>
     <div className="identity-controls">
       <label>Iniciativas propias
         <select disabled={busy} value={draft.initiative} onChange={e => setDraft({ ...draft, initiative: e.target.value })}>
@@ -148,7 +202,7 @@ export function Identity({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
       </select></label>}
       {profile.journal.filter(e => !category || e.kind === category).map(e => <article key={e.id}>
         <small>{new Date(e.at).toLocaleString()} · {e.scope.split(":")[0]} · {e.kind}</small>
-        <p>{e.note}</p><small>«{e.evidence}»</small>
+        <p>{e.note}</p><Evidence event={e}/>
         <p>{e.result} · {e.action} {e.review && "· " + e.mode}</p>
         {e.pending && <div>
           <button disabled={busy || dirty} onClick={() => update("approve", { event: e.id })}>Aprobar</button>

@@ -1,7 +1,7 @@
 import json
 import os
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import asyncpg
@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import ValidationError
 
 from app.api.agent_directory import install_agent_directory
-from app.application.identity import IdentityEngine, eligible, evolve
+from app.application.identity import IdentityEngine, eligible, evolve, ideas, self_question
 from app.domain.identity import Identity, Reflection, Trait
 from app.domain.skills import MEMORY_CAPABILITY
 from app.infrastructure.agent_directory import PostgresAgentDirectory
@@ -45,6 +45,35 @@ def test_origin_limits_and_review():
     assert not eligible("Quiero investigar", "Vale", config)
 
 
+def test_self_perception_prioritizes_question_and_separates_chats():
+    journal = [
+        {"scope": "other", "kind": "motivación", "note": "privada"},
+        {"scope": "here", "kind": "opinión", "note": "actual"},
+        {"scope": "here", "kind": "opinión", "note": "anterior"},
+        {"scope": "here", "kind": "pregunta", "note": "duda"},
+        {"scope": "here", "kind": "motivación", "note": "comprender"},
+    ]
+    assert ideas(journal, "here", self_question("¿Qué te motiva?")) == [
+        "motivación: comprender",
+    ]
+    assert ideas(journal, "here", self_question("¿QUIEN ERES?")) == [
+        "opinión: actual", "pregunta: duda", "motivación: comprender",
+    ]
+    assert ideas(journal, "here", self_question("¿Qué te interesa?")) == []
+    assert self_question("¿Qué hora es?") == ""
+    assert eligible("Me motiva aprender", "Vale", Identity.seed(""))
+    assert Reflection.model_validate({**sample().model_dump(), "kind": "motivación"})
+
+
+def test_changes_are_relative_to_the_original_identity():
+    initial = Identity.seed("Soy curiosa")
+    config = initial.model_copy(deep=True)
+    assert not config.changes(initial)
+    config.traits["Iniciativa"].value += 2
+    config.traits["Curiosidad"].value -= 12
+    assert list(config.changes(initial).items()) == [("Curiosidad", -12), ("Iniciativa", 2)]
+
+
 def test_evidence_must_accumulate():
     config = Identity.seed("")
     signals = {}
@@ -57,6 +86,30 @@ def test_evidence_must_accumulate():
     evolve(config, signals, sample())
     assert evolve(config, signals, sample())[1]
     assert trait.value == 67
+
+
+@pytest.mark.asyncio
+async def test_topic_filters_semantic_recall_and_respects_memory():
+    chat = uuid4()
+    config = Identity.seed("")
+    journal = [{"scope": f"telegram:bot:{chat}", "kind": "opinión", "note": f"Idea {n}"}
+               for n in range(4)]
+    recall = Mock(return_value=[
+        {"distance": 0.1, "text": "opinión: otra idea"},
+        {"distance": 0.2, "text": "interés: astronomía"},
+    ])
+    engine = IdentityEngine(Mock(), Mock())
+    engine.bridge.interaction_memory.memory.context_memories = recall
+    engine.lookup = AsyncMock(return_value=dict(
+        config=config.model_dump_json(), initial=config.model_dump_json(),
+        journal=json.dumps(journal), agent_id="agent",
+    ))
+    question = "¿Qué te interesa?"
+    assert await engine.context("telegram", "bot", chat, question, False) == config.core()
+    recall.assert_not_called()
+    answer = await engine.context("telegram", "bot", chat, question, True)
+    assert "astronomía" in answer and "otra idea" not in answer and "Idea 0" not in answer
+    recall.assert_called_once_with("identity:agent:bot", "telegram", str(chat), question, 2)
 
 
 @pytest.mark.asyncio
@@ -139,6 +192,8 @@ async def test_identity_postgres_and_memory():
             await engine.observe(dict(id=event, channel="telegram", bot="test"), text, "Vale")
             await engine.process(agent, event)
         view = await store.view(agent)
+        assert view["journal"][0]["source"] == "mensaje"
+        assert not view["changes"]
         assert len(view["journal"]) == 2 and view["journal"][0]["pending"]
         assert await pool.fetchval("SELECT due<=now() FROM agent_autonomy")
         assert "hipótesis" in await engine.context("telegram", "test", chat, text, True)
@@ -146,8 +201,18 @@ async def test_identity_postgres_and_memory():
         assert "hipótesis" not in await engine.context("telegram", "test", chat, text, False)
         assert memory.context_memories(f"identity:{agent}:test", "telegram", str(chat), text, 1)
         await store.edit(agent, Edit(action="approve", version=4, event=str(event)))
+        assert (await store.view(agent))["changes"] == {"Iniciativa": 2}
+        portrait = await engine.context("telegram", "test", chat, "¿Cómo has cambiado?", True)
+        assert "Iniciativa 65 → 67" in portrait
+        assert "hipótesis 1" in portrait and "hipótesis 0" not in portrait
+        interests = await engine.context("telegram", "test", chat, "¿Qué te interesa?", True)
+        assert "No se recuperaron" in interests and "hipótesis" not in interests
+        private = await engine.context("telegram", "test", chat, "No guardes esto, ¿quién eres?",
+                                       True)
+        assert "hipótesis" not in private and "Autopercepción" not in private
         assert (await store.view(agent))["config"].score("Iniciativa") == 67
         await store.edit(agent, Edit(action="restore", version=5, target=1))
+        assert not (await store.view(agent))["changes"]
         assert (await store.view(agent))["config"].score("Iniciativa") == 65
     finally:
         if directory._pool:

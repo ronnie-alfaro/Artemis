@@ -88,6 +88,12 @@ class Identity(Record):
         return ("Me caracterizan estos rasgos: " + ", ".join(prominent) + "."
                 if prominent else "Estoy definiendo mis preferencias mediante la experiencia.")
 
+    def changes(self, initial: Self) -> dict[str, int]:
+        """Compare saved scores with their origin, including manual edits."""
+        changes = {name: self.score(name) - initial.score(name) for name in TRAITS}
+        return {k: changes[k] for k in sorted(changes, key=lambda k: -abs(changes[k]))
+                if changes[k]}
+
     def core(self) -> str:
         if not self.enabled:
             return ""
@@ -102,7 +108,8 @@ class Identity(Record):
 
 
 class Reflection(Record):
-    kind: Literal["interés", "pregunta", "opinión", "aspiración", "límite", "aprendizaje"]
+    kind: Literal["interés", "pregunta", "opinión", "aspiración", "límite", "aprendizaje",
+                  "motivación"]
     note: str = Field(min_length=8, max_length=240)
     evidence: str = Field(min_length=6, max_length=120)
     trait: str
