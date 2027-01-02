@@ -1,0 +1,20 @@
+.judgments {min-width:0;border:1px solid var(--line);border-radius:14px;padding:18px;overflow-wrap:anywhere}
+.judgments h3 {margin:0}
+.judgments summary {cursor:pointer}
+.judgment-counts,.judgment-filters,.judgment-change {display:grid;gap:12px;margin:16px 0}
+.judgment-counts {grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
+.judgment-counts span,.judgment-change div {padding:12px;background:var(--surface-raised);border-radius:10px}
+.judgment-counts span {font-size:13px;color:var(--muted)}
+.judgment-counts b {display:block;font-size:22px;color:var(--text)}
+.judgment-filters,.judgment-change {grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.judgment-filters label {display:grid;gap:6px;min-width:0}
+.judgment-filters input,.judgment-filters select {width:100%;min-width:0}
+.judgment-topic,.judgment-guide {border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.judgment-topic summary small {margin-top:6px;font-weight:400}
+.judgment-state {display:inline-block;border-radius:20px;padding:4px 9px;color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent);font-size:12px}
+.judgment-timeline {list-style:none;margin:14px 0 0 5px;padding:0 0 0 20px;border-left:2px solid var(--line)}
+.judgment-timeline li {position:relative;padding-bottom:16px;line-height:1.5}
+.judgment-timeline li::before {content:"";position:absolute;left:-26px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--blue)}
+.judgment-timeline .judgment-review::before {background:var(--muted)}
+.judgment-timeline p {margin:5px 0}
+.judgment-timeline summary,.judgment-guide summary {font-size:14px;color:var(--blue);margin:6px 0}

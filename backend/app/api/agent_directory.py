@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.api.operator_auth import require_persona_owner
@@ -168,6 +168,16 @@ def install_agent_directory(app: FastAPI, available_capabilities: Callable[[], l
     @app.get("/api/v1/agent-directory/{agent_id}/identity")
     async def identity(request: Request, agent_id: UUID) -> dict[str, Any]:
         return await Identities(await owned(request, agent_id)).view(agent_id)
+
+    @app.get("/api/v1/agent-directory/{agent_id}/identity/judgments")
+    async def judgments(
+        request: Request, agent_id: UUID, offset: Annotated[int, Query(ge=0)] = 0,
+        status: Annotated[str, Query(max_length=40)] = "",
+        search: Annotated[str, Query(max_length=90)] = "",
+        kind: Annotated[str, Query(max_length=30)] = "",
+    ) -> dict[str, Any]:
+        store = Identities(await owned(request, agent_id))
+        return await store.judgments.page(agent_id, offset, status, search, kind)
 
     @app.put("/api/v1/agent-directory/{agent_id}/identity")
     async def update_identity(request: Request, agent_id: UUID, payload: Edit) -> dict[str, Any]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain.identity import PILLARS, Identity
@@ -24,6 +24,7 @@ class Snapshot:
     # None means access was denied. An empty list means there were no matching entries.
     events: list[dict[str, Any]] | None
     history: list[dict[str, Any]]
+    judgments: list[dict[str, Any]] = field(default_factory=list)
 
 
 def summary(data: Snapshot) -> dict[str, Any]:
@@ -110,10 +111,48 @@ class Query:
     pattern: str
     project: Callable[[Snapshot], dict[str, Any]]
     needs_history: bool = False
+    needs_judgments: bool = False
+
+
+def criterion(data: Snapshot) -> dict[str, Any]:
+    if data.events is None:
+        return {"estado": "Memoria no disponible para este turno."}
+    return {
+        "juicios_seleccionados_de_este_chat": data.judgments,
+        "alcance": "Hasta cinco temas. Una contradicción no implica una corrección. "
+                   "Distingue la postura anterior, el motivo y el seguimiento a 7, 30 y 90 días. "
+                   "No infieras aciertos ni complacencia sin evidencia. Si falta, dilo.",
+    }
+
+
+def judgment_focus(text: str) -> str:
+    value = normalize(text)
+    if "propuesta" in value:
+        return "propuestas"
+    if "contradi" in value or "error" in value:
+        return "dudas"
+    if any(word in value for word in ("resistido", "tiempo", "consolidado", "semanas")):
+        return "seguimiento"
+    if any(word in value for word in ("cambi", "corre", "equivoc")):
+        return "cambios"
+    return ""
 
 
 # Each extension declares the contract, optional automatic routing and its safe projection.
 QUERIES = {
+    "criterio": Query(
+        "juicios, correcciones y seguimiento longitudinal",
+        r"(?:has cambiado|cambiaste) de (?:opinion|criterio)|tus (?:juicios|correcciones)"
+        r"|(?:historial|registro) (?:longitudinal )?de (?:tus )?(?:juicios|criterio)"
+        r"|(?:tu|tus) (?:mayor )?(?:error de criterio|errores de criterio|contradicciones)"
+        r"|que (?:correcciones|convicciones) (?:hiciste|mantienes|has)"
+        r"|(?:opinion|correccion|juicio) (?:tuya |tuyo )?ha (?:resistido|aguantado)"
+        r"|has cambiado alguna opinion|aprendido sobre tu (?:propia )?manera de razonar"
+        r"|tus propuestas de mejora|tu criterio y aprendizaje|tus cambios de opinion"
+        r"|(?:convicciones|opiniones) (?:has revisado|has corregido|mantienes)"
+        r"|(?:como|cuando) (?:cambio|evoluciono|ha evolucionado) tu criterio",
+        criterion, needs_judgments=True,
+    ),
     "pendientes": Query("propuestas de este chat", r"tus (?:propuestas|cambios) pendientes"
                         r"|(?:propuestas|cambios) (?:de identidad|de personalidad) pendientes"
                         r"|(?:propuestas|cambios) pendientes de (?:tu )?(?:identidad|personalidad)"

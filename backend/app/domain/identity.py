@@ -6,6 +6,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.judgments import Judgment
+
 PILLARS = {
     "Agencia": {
         "Iniciativa": "iniciativa|proactiv", "Curiosidad": "curios|descubr",
@@ -108,6 +110,7 @@ class Identity(Record):
 
 
 class Reflection(Record):
+    judgment: Judgment | None = None
     kind: Literal["interés", "pregunta", "opinión", "aspiración", "límite", "aprendizaje",
                   "motivación"]
     note: str = Field(min_length=8, max_length=240)

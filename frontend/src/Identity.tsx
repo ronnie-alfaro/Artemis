@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Judgments, type JudgmentCounts } from "./Judgments";
 import "./identity.css";
 
 type Trait = { value: number; low: number; high: number; sensitivity: number; mode: string };
@@ -9,6 +10,7 @@ type Experience = {
   result: string; action: string; mode: string; review: boolean; scope: string;
 };
 type Profile = {
+  judgments?: JudgmentCounts;
   changes?: Record<string, number>;
   config: Config; initial: Config; seed: Config; portrait: string; version: number;
   pillars: Record<string, string[]>; journal: Experience[];
@@ -137,6 +139,8 @@ export function Identity({ agent, apiFetch }: { agent: string; apiFetch: Fetch }
         onChange={e => setDraft({ ...draft, enabled: e.target.checked })}/> Identidad activa</label>
     </header>
     <SelfPortrait profile={profile}/>
+    {profile.judgments && <Judgments counts={profile.judgments} apiFetch={apiFetch}
+      url={url + "/judgments"} revision={profile.version} />}
     <div className="identity-controls">
       <label>Iniciativas propias
         <select disabled={busy} value={draft.initiative} onChange={e => setDraft({ ...draft, initiative: e.target.value })}>

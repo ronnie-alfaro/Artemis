@@ -9,7 +9,7 @@ const builtIn = [
   { id: "autonomy", name: "Autonomía", icon: "bolt", category: "Revisiones programadas",
     description: "Configurar frecuencia diaria y avisos por WhatsApp o Telegram de tareas pendientes" },
   { id: "introspection", name: "Introspección", icon: "agents", category: "Identidad evolutiva",
-    description: "Consultar rasgos, límites, personalidad, historial, propuestas y experiencias" },
+    description: "Consultar rasgos, límites, personalidad, historial, propuestas, juicios y correcciones" },
   { id: "conversation", name: "Conversación natural", icon: "agents", category: "Siempre activa",
     description: "Hablar con el agente y responder preguntas" },
 ] as const;
@@ -141,10 +141,11 @@ export function Skills({ apiFetch, initialSkill = "seerr" }: Props & { initialSk
           <li><div><h4>Autoconocimiento</h4><p>¿Puedes consultar tu módulo de identidad? ¿Qué rasgos tienes fijos?</p></div></li>
           <li><div><h4>Evolución</h4><p>¿Qué características tuyas han evolucionado más? ¿Qué muestra tu historial de identidad?</p></div></li>
           <li><div><h4>Criterio propio</h4><p>¿Estás conforme con tu personalidad actual? ¿Qué te gustaría cambiar de ti misma y por qué?</p></div></li>
+          <li><div><h4>Criterio y aprendizaje</h4><p>¿En qué has cambiado de opinión? ¿Qué corrección tuya ha resistido el paso del tiempo?</p></div></li>
           <li><div><h4>Experiencias</h4><p>¿Qué experiencias han influido en ti? ¿Tienes propuestas pendientes de identidad?</p></div></li>
         </ul>
         <p>La consulta es de solo lectura. Con Memoria habilitada, las reflexiones y propuestas
-          proceden del diario reciente de la conversación actual. Las sugerencias en el chat
+          proceden de la conversación actual. Los juicios tienen su propio historial. Las sugerencias en el chat
           no modifican la identidad ni aprueban cambios.</p>
       </section>
       : selectedId === "conversation" ? <section id="skill-profile" className="home-card skill-profile">

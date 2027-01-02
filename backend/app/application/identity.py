@@ -10,9 +10,11 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from app.application import judgments
 from app.application.interaction_memory import _private
 from app.domain import introspection
 from app.domain.identity import TRAITS, Identity, Reflection
+from app.domain.judgments import audit
 from app.domain.models import utcnow
 from app.domain.skills import MEMORY_CAPABILITY
 from app.infrastructure.identity import Identities
@@ -24,6 +26,7 @@ logger = logging.getLogger(__name__)
 SIGNAL = re.compile(
     r"\b(?:aprend\w*|equivo\w*|error|fall\w*|funcion\w*|descubr\w*|contradic\w*|"
     r"motiva\w*|aspira\w*|inquietud\w*|investig\w*|interes\w*|"
+    r"corrij\w*|correg\w*|recomend\w*|prefier\w*|conclu\w*|resultado\w*|evidencia\w*|"
     r"opini\w*|discrep\w*|mejor\w*|pregunto|curios\w*)\b", re.I,
 )
 PROMPT = (
@@ -91,7 +94,8 @@ def self_question(text: str) -> str:
                  if re.search(rf"\b(?:{pattern})\b", text, re.I)), "")
 
 
-def ideas(journal: list[dict[str, Any]], chat: str, focus: str = "") -> list[str]:
+def recent_ideas(journal: list[dict[str, Any]], chat: str,
+                 focus: str) -> list[tuple[str, str]]:
     local = [e for e in journal if e["scope"] == chat]
     if focus == "identidad":
         # Journal is newest first. Take the newest reflection for each dimension.
@@ -101,7 +105,11 @@ def ideas(journal: list[dict[str, Any]], chat: str, focus: str = "") -> list[str
         local = list(latest.values())
     elif focus:
         local = [e for e in local if e["kind"] == focus]
-    return [f"{e['kind']}: {e['note']}" for e in local[:3]]
+    return [(f"{e['kind']}: {e['note']}", e.get("judgment_id", "")) for e in local[:3]]
+
+
+def ideas(journal: list[dict[str, Any]], chat: str, focus: str = "") -> list[str]:
+    return [note for note, _ in recent_ideas(journal, chat, focus)]
 
 
 class IdentityEngine:
@@ -126,8 +134,28 @@ class IdentityEngine:
             return await self.store.get(row["agent_id"])
         return row
 
+    async def _threads(self, agent: UUID, chat: str, text: str, *,
+                       inspecting: bool = False) -> list[dict[str, Any]]:
+        hits: list[str] = []
+        if self.bridge and self.bridge.interaction_memory:
+            channel, connection = chat.split(":", 1)
+            bot, conversation = connection.rsplit(":", 1)
+            try:
+                matches = await asyncio.wait_for(asyncio.to_thread(
+                    self.bridge.interaction_memory.memory.context_memories,
+                    f"identity:{agent}:{bot}", channel, conversation, text[:600], 12,
+                ), timeout=0.8)
+                hits = [m["judgment_id"] for m in matches
+                        if m.get("judgment_id") and m["distance"] < 0.65]
+            except Exception:
+                logger.warning("Criterio usa solo el historial local")
+        return await self.store.judgments.candidates(
+            agent, chat, hits, audit=inspecting,
+            focus=introspection.judgment_focus(text) if inspecting else "",
+        )
+
     async def _inspect(self, row: Any, config: Identity, chat: str, command: str,
-                       memory: bool) -> str:
+                       memory: bool, text: str) -> str:
         query = introspection.QUERIES.get(command)
         if not query:
             return "Consulta de introspección desconocida."
@@ -143,8 +171,13 @@ class IdentityEngine:
         events = None
         if memory:
             events = [e for e in json.loads(row["journal"]) if e["scope"] == chat]
+        selected: list[dict[str, Any]] = []
+        if memory and query.needs_judgments:
+            selected = [audit(thread) for thread in await self._threads(
+                row["agent_id"], chat, text, inspecting=True,
+            )]
         snapshot = introspection.Snapshot(
-            config, Identity.model_validate_json(row["initial"]), events, history,
+            config, Identity.model_validate_json(row["initial"]), events, history, selected,
         )
         report = {"consulta": command, "versión": row["version"], **query.project(snapshot)}
         return introspection.GUIDANCE + "\n" + json.dumps(
@@ -171,7 +204,7 @@ class IdentityEngine:
                     inspection = introspection.automatic_query(text)
                 if inspection:
                     return core + "\n" + await self._inspect(
-                        row, config, chat_key, inspection, memory,
+                        row, config, chat_key, inspection, memory, text,
                     )
             if not memory:
                 return core
@@ -191,7 +224,7 @@ class IdentityEngine:
                             f"{k} {initial.score(k)} → {config.score(k)}"
                             for k in list(changes)[:3]
                         )
-            notes = ideas(journal, chat_key, focus)
+            candidates = recent_ideas(journal, chat_key, focus)
             # Use the semantic index only when there may be older relevant experiences.
             older = len(journal) >= 40 or sum(e["scope"] == chat_key for e in journal) > 3
             if focus == "identidad":
@@ -203,12 +236,21 @@ class IdentityEngine:
                         self.bridge.interaction_memory.memory.context_memories,
                         f"identity:{row['agent_id']}:{bot}", channel, str(chat), text[:600], 2,
                     ), timeout=0.4)
-                    relevant = [h["text"] for h in hits if h["distance"] < 0.65 and (
-                        not focus or h["text"].startswith(focus + ": ")
-                    )]
-                    notes = list(dict.fromkeys(notes[:1] + relevant + notes))[:3]
+                    relevant = [(h["text"], h.get("judgment_id", "")) for h in hits
+                                if h["distance"] < 0.65 and (
+                                    not focus or h["text"].startswith(focus + ": ")
+                                )]
+                    candidates = candidates[:1] + relevant + candidates
                 except Exception:
                     logger.warning("Identidad usa solo experiencias recientes")
+            ids = [key for _, key in candidates if key]
+            positions = await self.store.judgments.positions(
+                row["agent_id"], chat_key, ids,
+            ) if ids else {}
+            notes = list(dict.fromkeys(
+                positions[key] if key else note for note, key in candidates
+                if not key or key in positions
+            ))[:3]
             if focus and not notes:
                 core += " No se recuperaron reflexiones de este chat para esa pregunta."
             if notes:
@@ -237,9 +279,22 @@ class IdentityEngine:
             logger.warning("No se pudo registrar una oportunidad de reflexión")
 
     async def run(self) -> None:
+        loop = asyncio.get_running_loop()
+        refresh_at = loop.time()
         while True:
-            await self.wake.wait()
+            if not self.wake.is_set() and refresh_at > loop.time():
+                try:
+                    await asyncio.wait_for(self.wake.wait(), refresh_at - loop.time())
+                except TimeoutError:
+                    pass
             self.wake.clear()
+            if loop.time() >= refresh_at:
+                try:
+                    count = await self.store.judgments.refresh(self.store.directory.owner)
+                    refresh_at = loop.time() + (1 if count == 100 else 3600)
+                except Exception:
+                    logger.warning("No se pudieron actualizar las revisiones de criterio")
+                    refresh_at = loop.time() + 300
             try:
                 rows = await self.store.pool.fetch("""
                     SELECT i.agent_id,i.pending FROM agent_identity i JOIN artemis_agents a
@@ -287,11 +342,14 @@ class IdentityEngine:
         chat = scope(turn)
         message, reply = turn["message"][:800], turn["reply"][:900]
         profile = await self.store.directory.persona_for(self.store.directory.key(agent))
-        data = dict(persona=profile.core or profile.persona[:500], rasgos=config.core(),
-                    previas=ideas(journal, chat), mensaje=message, respuesta=reply)
+        threads = await self._threads(agent, chat, message + "\n" + reply)
+        data = dict(juicios=judgments.references(threads),
+                    persona=profile.core or profile.persona[:500], rasgos=config.core(),
+                    previas=ideas([e for e in journal if not e.get("judgment_id")], chat),
+                    mensaje=message, respuesta=reply)
         outcome = await bridge._decide({
             "providers": await bridge.store.providers(turn["channel"], turn["bot"]),
-            "prompt": PROMPT + "\n" + json.dumps(data, ensure_ascii=False),
+            "prompt": PROMPT + judgments.PROMPT + "\n" + json.dumps(data, ensure_ascii=False),
             "capabilities": [], "actions_remaining": 0,
         })
         decision = outcome.decision
@@ -317,11 +375,18 @@ class IdentityEngine:
         source = "ambos" if note.evidence in message and note.evidence in reply else (
             "mensaje" if note.evidence in message else "respuesta"
         )
-        journal.insert(0, dict(source=source, **note.model_dump(), id=str(turn_id),
+        thread = judgments.prepare(note, threads, chat, turn_id, message, reply, at, source,
+                                   result, pending)
+        if note.judgment and thread is None:
+            return
+        journal.insert(0, dict(source=source, **note.model_dump(exclude={"judgment"}),
+                               id=str(turn_id),
                                scope=chat, at=at,
                                result=result, pending=pending, review=review,
                                mode=config.initiative))
-        if not await self.store.commit(row, config, journal, signals, result):
+        if thread:
+            journal[0]["judgment_id"] = thread["id"]
+        if not await self.store.commit(row, config, journal, signals, result, thread):
             return
         if review and config.initiative == "actuar":
             # Move an existing review forward only if the rolling allowance permits it.
@@ -340,5 +405,6 @@ class IdentityEngine:
                 bridge.interaction_memory.memory.remember_event, f"identity:{agent}:{turn['bot']}",
                 f"reflection:{turn_id}", f"{note.kind}: {note.note}",
                 dict(channel=turn["channel"], conversation_id=str(turn["conversation"]),
-                     created_at=at, kind="reflection"),
+                     created_at=at, kind="reflection",
+                     **({"judgment_id": thread["id"]} if thread else {})),
             )

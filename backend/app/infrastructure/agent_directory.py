@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS agent_identity (
     signals jsonb NOT NULL DEFAULT '{}', pending uuid, last_attempt timestamptz,
     spent integer NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS agent_judgments (
+    id uuid PRIMARY KEY, agent_id uuid NOT NULL REFERENCES agent_identity(agent_id)
+        ON DELETE CASCADE,
+    scope text NOT NULL, topic text NOT NULL, events jsonb NOT NULL,
+    status text NOT NULL, reviews jsonb NOT NULL DEFAULT '[]',
+    due timestamptz, updated_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_judgments_scope
+    ON agent_judgments(agent_id, scope, updated_at DESC);
+CREATE INDEX IF NOT EXISTS agent_judgments_due ON agent_judgments(due) WHERE due IS NOT NULL;
 CREATE TABLE IF NOT EXISTS agent_autonomy (
     agent_id UUID PRIMARY KEY REFERENCES artemis_agents(id) ON DELETE CASCADE,
     daily integer NOT NULL CHECK (daily BETWEEN 1 AND 24),

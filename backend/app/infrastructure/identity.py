@@ -10,6 +10,7 @@ from pydantic import Field
 from app.domain.identity import PILLARS, Identity, Record
 from app.domain.models import utcnow
 from app.infrastructure.agent_directory import PostgresAgentDirectory
+from app.infrastructure.judgments import Judgments, append_event
 
 
 class Edit(Record):
@@ -24,6 +25,7 @@ class Identities:
     def __init__(self, directory: PostgresAgentDirectory):
         self.directory = directory
         self.pool = directory._connection_pool
+        self.judgments = Judgments(self.pool)
 
     async def get(self, agent: UUID) -> Any:
         row = await self.pool.fetchrow("SELECT * FROM agent_identity WHERE agent_id=$1", agent)
@@ -42,7 +44,7 @@ class Identities:
         profile = await self.directory.persona_for(self.directory.key(agent))
         initial = Identity.model_validate_json(row["initial"])
         return dict(
-            changes=config.changes(initial),
+            judgments=await self.judgments.summary(agent), changes=config.changes(initial),
             pillars={k: list(v) for k, v in PILLARS.items()}, version=row["version"],
             config=config, portrait=config.portrait(), seed=Identity.seed(profile.persona),
             initial=initial.model_dump(), journal=json.loads(row["journal"]),
@@ -90,14 +92,22 @@ class Identities:
             raise HTTPException(409, "La identidad cambió. Recarga antes de editar.")
 
     async def commit(self, row: Any, config: Identity, journal: list[Any],
-                     signals: dict[str, int], reason: str) -> bool:
+                     signals: dict[str, int], reason: str,
+                     judgment: dict[str, Any] | None = None) -> bool:
         history = json.loads(row["history"])
         history.insert(0, dict(version=row["version"], config=json.loads(row["config"]),
                                reason=reason, at=utcnow().isoformat()))
-        return bool(await self.pool.fetchval("""
+        sql = """
             UPDATE agent_identity SET version=version+1, config=$3, history=$4,
                 journal=$5, signals=$6, pending=CASE WHEN $7 THEN pending ELSE NULL END
             WHERE agent_id=$1 AND version=$2 RETURNING true
-        """, row["agent_id"], row["version"], config.model_dump_json(),
-            json.dumps(history[:30]), json.dumps(journal[:40]), json.dumps(signals),
-            config.enabled and bool(config.daily)))
+        """
+        async with self.pool.acquire() as connection, connection.transaction():
+            changed = await connection.fetchval(
+                sql, row["agent_id"], row["version"], config.model_dump_json(),
+                json.dumps(history[:30]), json.dumps(journal[:40]), json.dumps(signals),
+                config.enabled and bool(config.daily),
+            )
+            if changed and judgment:
+                await append_event(connection, row["agent_id"], judgment)
+            return bool(changed)

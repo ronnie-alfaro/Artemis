@@ -47,3 +47,28 @@ Las preguntas directas reconocidas en español se resuelven con una lectura ante
 ### Ampliar el catálogo
 
 En `backend/app/domain/introspection.py`, añade una entrada a `QUERIES` con una descripción, un patrón para preguntas normalizadas y una función que seleccione datos de `Snapshot`. Solo las consultas con `needs_history=True` cargan versiones anteriores. El catálogo y la validación del comando utilizan el mismo registro. Mantén la salida acotada y agrega pruebas de enrutamiento, privacidad y lectura en `backend/tests/test_introspection.py`. Artemis puede sugerir nuevas consultas durante la conversación. Incorporarlas requiere un cambio de código revisado.
+
+## Criterio y aprendizaje
+
+**PERSONA → Identidad evolutiva → Criterio y aprendizaje** presenta un registro por tema y conversación. Abre **Ver historial de juicios** para buscar temas y filtrar por estado o tipo de evento. La línea temporal conserva las posiciones anteriores, el motivo expresado en cada reflexión, la cita, la fuente y el identificador del turno. La confianza es una estimación opcional del modelo. El resultado de personalidad indica lo que sucedió en aquel momento, incluida una posible solicitud de aprobación.
+
+### Cómo se forma el registro
+
+La reflexión normal puede incluir un juicio, una propuesta de mejora o un evento vinculado a uno de los cinco temas seleccionados para ese chat. Se mantienen el filtro de privacidad, el permiso de Memoria, el límite de intentos y la espera mínima de diez minutos. No se analiza retrospectivamente todo el historial ni se registra cada conversación. Las preguntas de introspección se mantienen en modo de solo lectura.
+
+- Un **juicio** o una **corrección** requiere un fragmento literal de la respuesta de Artemis. La corrección sustituye la postura vigente y empieza otro periodo de seguimiento.
+- Un **respaldo** o una **contradicción** requiere que el mensaje recibido contenga la evidencia. Una contradicción deja el juicio en revisión. La interpretación semántica depende del modelo. Las citas y el origen pueden comprobarse, pero los resultados comunicados por el interlocutor no se verifican externamente.
+- El **retiro** cierra el seguimiento sin borrar el tema. Las **propuestas de mejora** se conservan por separado, sin puntuarlas como aciertos.
+- Cada reflexión puede aportar una sola señal a la evolución de personalidad. Siguen vigentes los modos fijo, limitado y supervisado. Las revisiones temporales nunca conceden señales adicionales.
+
+### Seguimiento
+
+El trabajador de identidad revisa los vencimientos al arrancar y aproximadamente cada hora para identidades activas. Calcula el resultado de los periodos hasta el día 7, del 7 al 30 y del 30 al 90 desde la postura inicial o la última corrección. Las revisiones no consumen inferencias ni envían mensajes. Cada intervalo contabiliza únicamente eventos nuevos. Una contradicción tiene prioridad sobre un respaldo y la ausencia de resultados deja el periodo inconcluso. Los periodos completados se conservan tras una corrección. Si el servicio estuvo detenido, los reconstruye con las fechas de los eventos.
+
+**Consolidado** requiere 90 días, dos respaldos separados al menos siete días, uno a partir del día 30 y ninguna contradicción desde la última postura. Un resultado contrario posterior puede reabrir la revisión. Este estado resume el seguimiento registrado y no garantiza la verdad de la postura.
+
+### Almacenamiento y acceso
+
+PostgreSQL conserva los temas en `agent_judgments`, fuera del diario rotativo de 40 reflexiones. El evento, la reflexión y sus posibles efectos sobre los rasgos se guardan en una misma transacción. Eliminar el agente borra sus registros SQL en cascada. La memoria vectorial de las reflexiones nuevas guarda una referencia al tema. Las coincidencias solo ordenan candidatos que PostgreSQL vuelve a filtrar por identidad, canal, conexión y conversación. Si no hay coincidencias, se utilizan los temas recientes. En el contexto de conversación, un recuerdo ligado a un juicio se sustituye por su postura más reciente y su estado. Si se retiró, se omite el contenido de esa postura.
+
+La consulta `criterio` de Introspección permite preguntar «¿En qué has cambiado de opinión?» o «¿Qué corrección tuya ha resistido el paso del tiempo?». Resume hasta cinco temas del chat sin enviar los identificadores ni las citas de evidencia del interlocutor. Sin Memoria no se consulta el registro. Solo el propietario puede revisar el historial completo del agente en el panel mediante GET en `/api/v1/agent-directory/{agent_id}/identity/judgments`, en páginas de diez temas con filtros `offset`, `search`, `status` y `kind`.
